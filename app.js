@@ -44,6 +44,7 @@ const viewCols=()=>{const w=window.innerWidth;   // počet karet míchání na o
 const IC={
  tiskopis:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h6"/>',
  historie:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
+ uchyt:'<circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/>',
  suroviny:'<path d="M9 3h6M10 3v5l-5 10a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-10V3"/><path d="M7 15h10"/>',
  nastaveni:'<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
  tisk:'<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
@@ -105,7 +106,7 @@ const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-appka',persi
 const sbA=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-nastaveni',persistSession:false,autoRefreshToken:true}});
 
 function ingsFor(rec,vyr){return rec.ingByVyr?(rec.ingByVyr[vyr]||[]):rec.ingredience;}
-let RECS=[],FAV=[],SDAT={},BATCHES=[];
+let RECS=[],FAV=[],SDAT={},SPOR={},BATCHES=[];
 let READY=false,CEKA=false,ZIVE=false;
 const NAME_FIX={'30%':'Nástřik 30%','Final 30%':'Nástřik 30%','Nástřík 30%':'Nástřik 30%'};
 
@@ -128,8 +129,8 @@ async function nactiVse(){
   RECS=Array.isArray(m.receptury)?m.receptury:[];
   FAV=Array.isArray(m.oblibene)?m.oblibene:[];
   const lide=m.lide||{};MASIROVAL=lide.masiroval||[];AUTORI=lide.autori||[];
-  const s=await sb.from('suroviny_datumy').select('nazev,datum');if(s.error)throw s.error;
-  SDAT={};s.data.forEach(r=>{if(r.datum)SDAT[r.nazev]=r.datum;});
+  const s=await sb.from('suroviny_datumy').select('nazev,datum,poradi');if(s.error)throw s.error;
+  SDAT={};SPOR={};s.data.forEach(r=>{if(r.datum)SDAT[r.nazev]=r.datum;if(r.poradi!=null)SPOR[r.nazev]=r.poradi;});
 }
 function chyba(e){
   console.error(e);
@@ -144,12 +145,17 @@ async function ulozSuroviny(names){
   if(!names.length)return;
   const r=await sb.from('suroviny_datumy').upsert(names.map(n=>({nazev:n,datum:SDAT[n]||null})));if(r.error)throw r.error;
 }
+// vlastní pořadí surovin – ukládá jen ty, kterým se pořadí změnilo
+async function ulozPoradi(rows){
+  if(!rows.length)return;
+  const r=await sb.from('suroviny_datumy').upsert(rows.map(x=>({nazev:x.n,poradi:x.p})));if(r.error)throw r.error;
+}
 async function ulozNastaveni(klic,data){const r=await sbA.from('nastaveni').upsert({klic:klic,data:data});if(r.error)throw r.error;}
 const saveRecs=()=>ulozNastaveni('receptury',RECS);
 const saveFav=()=>ulozNastaveni('oblibene',FAV);
 
 // živé obnovování: co zapíše tablet, hned uvidí počítač (a naopak)
-function prekresli(){if($('#overlay').style.display!=='none'){CEKA=true;return;}render();}
+function prekresli(){if(DRAG||$('#overlay').style.display!=='none'){CEKA=true;return;}render();}
 function zive(){
   if(ZIVE)return;ZIVE=true;
   sb.channel('zmeny')
@@ -162,6 +168,7 @@ function zive(){
     .on('postgres_changes',{event:'*',schema:'public',table:'suroviny_datumy'},p=>{
       const r=p.new;if(!r||!r.nazev)return;
       if(r.datum)SDAT[r.nazev]=r.datum;else delete SDAT[r.nazev];
+      if(r.poradi!=null)SPOR[r.nazev]=r.poradi;else delete SPOR[r.nazev];
       prekresli();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'nastaveni'},p=>{
@@ -372,9 +379,12 @@ function viewSur(){
   const last={};
   BATCHES.slice().sort((a,b)=>a.datum<b.datum?-1:1).forEach(b=>(b.ingredience||[]).forEach(i=>{if(i.datum&&!i.noDate)last[i.name]={d:b.datum,r:b.receptura};}));
   SURL=Object.keys(info).filter(n=>info[n].dated).map(n=>({n:n,d:SDAT[n]||'',l:last[n]}));
-  SURL.sort((a,b)=>a.d&&b.d?(a.d<b.d?-1:(a.d>b.d?1:a.n.localeCompare(b.n,'cs'))):(a.d?-1:(b.d?1:a.n.localeCompare(b.n,'cs'))));
+  // vlastní pořadí (přetažením) má přednost; suroviny bez pořadí jdou na konec, mezi sebou podle data
+  const podleData=(a,b)=>a.d&&b.d?(a.d<b.d?-1:(a.d>b.d?1:a.n.localeCompare(b.n,'cs'))):(a.d?-1:(b.d?1:a.n.localeCompare(b.n,'cs')));
+  const por=n=>SPOR[n]!=null?SPOR[n]:Infinity;
+  SURL.sort((a,b)=>por(a.n)-por(b.n)||podleData(a,b));
   const t=todayStr(),soon=addDays(t,7);
-  let h=`<div class="card"><h2>Datum spotřeby surovin</h2><p class="hint">Datum, které se předvyplní při dalším míchání. Když přijde nová dodávka, přepiš ho tady. Seřazeno od nejbližšího data. <b style="color:var(--exp)">Červeně</b> je po datu spotřeby, <b style="color:var(--soon)">oranžově</b> zbývá do 7 dnů.</p>`;
+  let h=`<div class="card"><h2>Datum spotřeby surovin</h2><p class="hint">Datum, které se předvyplní při dalším míchání. Když přijde nová dodávka, přepiš ho tady. Pořadí si urovnáš přetažením za úchyt vlevo. <b style="color:var(--exp)">Červeně</b> je po datu spotřeby, <b style="color:var(--soon)">oranžově</b> zbývá do 7 dnů.</p>`;
   if(!SURL.length)return h+'<div class="empty">Zatím nejsou žádné suroviny.</div></div>';
   h+='<div class="surlist">';
   SURL.forEach((x,i)=>{
@@ -383,11 +393,57 @@ function viewSur(){
     const dn=n=>n===1?'den':(n>=2&&n<=4?'dny':'dní');
     const note=!x.d?'datum není zadané':(rest<0?'po datu spotřeby o '+(-rest)+' '+dn(-rest):(rest===0?'dnes končí':'zbývá '+rest+' '+dn(rest)));
     const tag=st==='exp'?`<span class="stag">${ic('pozor',18)}po datu</span>`:(st==='soon'?'<span class="stag">brzy končí</span>':'');
-    h+=`<div class="surrow ${st}"><div class="surn"><div class="sh"><b>${esc(x.n)}</b>${tag}</div><small>${note}${x.l?' · naposledy '+fmtD(x.l.d)+' ('+esc(x.l.r)+')':''}</small></div>
+    h+=`<div class="surrow ${st}" data-n="${esc(x.n)}"><button type="button" class="grip" aria-label="Přesunout: ${esc(x.n)} (šipkami nahoru a dolů)" title="Chyť a přetáhni" onkeydown="A.surKey(event,${i})">${ic('uchyt',22)}</button><div class="surn"><div class="sh"><b>${esc(x.n)}</b>${tag}</div><small>${note}${x.l?' · naposledy '+fmtD(x.l.d)+' ('+esc(x.l.r)+')':''}</small></div>
       <span class="dwrap${x.d?'':' prazdne'}"><input type="date" value="${esc(x.d)}" aria-label="Datum spotřeby: ${esc(x.n)}" onchange="A.surDate(${i},this.value)"></span>${xBtn(`A.surDate(${i},'')`,'Smazat datum')}</div>`;
   });
   return h+'</div></div>';
 }
+
+// přetahování za úchyt – myš i prst (pointer events), během tahu se řádky přeskupují živě
+let DRAG=null;
+async function surOrder(names){
+  const old=Object.assign({},SPOR),zmeny=[];
+  names.forEach((n,p)=>{if(SPOR[n]!==p){SPOR[n]=p;zmeny.push({n:n,p:p});}});
+  render();
+  try{await ulozPoradi(zmeny);}
+  catch(e){SPOR=old;render();toast('⚠ Pořadí se neuložilo. '+chyba(e));return;}
+  if(zmeny.length)toast('✓ Pořadí uloženo.');
+}
+function dragStart(e,grip){
+  if(e.button>0||DRAG)return;
+  const row=grip.closest('.surrow'),list=row&&row.parentNode;if(!list)return;
+  e.preventDefault();
+  // posluchače na celé stránce: přesunutím řádku v DOM by se „chycení“ úchytu ztratilo
+  const start=[...list.children].map(r=>r.dataset.n);
+  DRAG={row:row,list:list,id:e.pointerId,x:e.clientX,y:e.clientY,start:start,raf:0};
+  row.classList.add('drag');document.body.classList.add('tahne');
+  const hit=()=>{
+    const el=document.elementFromPoint(DRAG.x,DRAG.y),t=el&&el.closest('.surrow');
+    if(!t||t===DRAG.row||t.parentNode!==list)return;
+    const kids=[...list.children];
+    list.insertBefore(DRAG.row,kids.indexOf(t)>kids.indexOf(DRAG.row)?t.nextSibling:t);
+  };
+  const scroll=()=>{   // u okraje obrazovky se stránka sama posouvá
+    if(!DRAG)return;
+    const nav=document.querySelector('.nav'),dole=nav&&getComputedStyle(nav).position==='fixed'&&nav.getBoundingClientRect().top>innerHeight/2?nav.offsetHeight:0;
+    const v=DRAG.y<90?-14:(DRAG.y>innerHeight-dole-90?14:0);
+    if(v){window.scrollBy(0,v);hit();}
+    DRAG.raf=requestAnimationFrame(scroll);
+  };
+  const mv=ev=>{if(ev.pointerId!==DRAG.id)return;ev.preventDefault();DRAG.x=ev.clientX;DRAG.y=ev.clientY;hit();};
+  const up=ev=>{
+    if(ev.pointerId!==DRAG.id)return;
+    document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',up);
+    cancelAnimationFrame(DRAG.raf);
+    row.classList.remove('drag');document.body.classList.remove('tahne');
+    const names=[...list.children].map(r=>r.dataset.n),zmena=names.join('\n')!==start.join('\n');
+    DRAG=null;CEKA=false;
+    if(zmena)surOrder(names);else render();
+  };
+  document.addEventListener('pointermove',mv,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);
+  DRAG.raf=requestAnimationFrame(scroll);
+}
+document.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('.surrow .grip');if(g)dragStart(e,g);});
 
 /* ================= nastavení ================= */
 function recTile(r,i){
@@ -787,6 +843,12 @@ window.A={
   pg(d){S.start+=d*viewCols();render();},
   print(){renderPrint();window.print();},
   openDay(d){S.day=d;S.start=0;S.tab='tiskopis';render();window.scrollTo(0,0);},
+  async surKey(e,i){   // posun klávesnicí: šipka nahoru / dolů
+    const d=e.key==='ArrowUp'?-1:(e.key==='ArrowDown'?1:0);if(!d)return;
+    e.preventDefault();const j=i+d;if(j<0||j>=SURL.length)return;
+    const names=SURL.map(x=>x.n);[names[i],names[j]]=[names[j],names[i]];
+    await surOrder(names);const g=document.querySelectorAll('.surrow .grip')[j];if(g)g.focus();
+  },
   async surDate(i,v){
     const x=SURL[i];if(!x)return;
     const old=SDAT[x.n];

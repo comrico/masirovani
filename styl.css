@@ -170,7 +170,14 @@ input[type=checkbox]{accent-color:var(--pri);cursor:pointer}
 
 /* ===== Suroviny ===== */
 .surlist{display:flex;flex-direction:column;gap:10px}
-.surrow{display:flex;align-items:center;gap:14px;background:var(--surf2);border:2px solid var(--line);border-radius:var(--rs);padding:12px 12px 12px 20px}
+.surrow{display:flex;align-items:center;gap:14px;background:var(--surf2);border:2px solid var(--line);border-radius:var(--rs);padding:12px 12px 12px 6px}
+.grip{flex:none;align-self:stretch;width:44px;margin:-6px 0;display:flex;align-items:center;justify-content:center;background:none;border:0;border-radius:var(--rs);color:var(--muted);cursor:grab;touch-action:none;padding:0}
+.grip svg{fill:currentColor;stroke:none}
+.grip:hover{background:rgba(0,0,0,.05);color:var(--text)}
+.surrow.drag{border-color:var(--pri);border-style:dashed;opacity:.85}
+body.tahne,body.tahne *{cursor:grabbing!important;user-select:none;-webkit-user-select:none}
+/* dva sloupce: počítač s myší od 1100 px, dotyk až od 1300 px (na běžném tabletu by se nevešel název) */
+@media (hover:hover) and (pointer:fine) and (min-width:1100px),(min-width:1300px){.surlist{display:grid;grid-template-columns:1fr 1fr}}
 .surrow.exp{background:var(--exp-bg);border-color:var(--exp-line)}
 .surrow.soon{background:var(--soon-bg);border-color:var(--soon-line)}
 .surn{flex:1;min-width:0}
@@ -334,14 +341,18 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
   .bi{font-size:14px;gap:2px;padding-top:8px}
   .bi small{font-size:12px}
   /* suroviny */
-  .surlist{gap:8px}
-  .surrow{padding:8px 8px 8px 16px;gap:12px;border-width:1.5px}
-  .surn b{font-size:17px}
-  .surn small{font-size:13px}
-  .stag{font-size:12px}
-  .stag svg{width:15px;height:15px}
-  .dwrap{width:190px}
-  .dwrap.prazdne::after{font-size:16px;left:14px}
+  .surlist{gap:7px}
+  .surrow{padding:7px 7px 7px 4px;gap:10px;border-width:1.5px}
+  .grip{width:32px;margin:-4px 0}
+  .grip svg{width:18px;height:18px}
+  .surn b{font-size:15.5px}
+  .surn small{font-size:12px}
+  .stag{font-size:11px}
+  .stag svg{width:14px;height:14px}
+  .surlist .dwrap{width:170px}
+  .dwrap input{height:40px;font-size:15.5px}
+  .dwrap.prazdne::after{font-size:14.5px;left:13px}
+  .surrow .ibtn{width:40px;height:40px}
   /* nastavení */
   .rgrid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
   .rt{min-height:62px;border-width:1.5px}
