@@ -280,8 +280,6 @@ function viewTisk(){
     <div class="info">List ${Math.floor(S.start/SHEET)+1} / ${sheets} · ${list.length?'míchání '+(S.start+1)+'–'+(S.start+shown.length):'zatím žádné míchání'}</div>
     <button type="button" class="btn out" onclick="A.pg(1)"${S.start+cols>=list.length?' disabled':''}>další${ic('right')}</button>
   </div>`;
-  const jmena=Array.from(new Set(list.map(b=>b.masiroval).filter(Boolean)));
-  if(jmena.length)h+=`<div class="legend">Masíroval:${jmena.map(n=>{const c=barva(n);return `<span class="lchip" style="background:${c[0]}"><span class="dot" style="background:${c[1]}"></span>${esc(n)}</span>`;}).join('')}</div>`;
   h+=`<div class="cards" style="grid-template-columns:${cols>1?'var(--addw) repeat('+cols+',minmax(0,1fr))':'1fr'}">
     <button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
     ${shown.map((b,k)=>mcardHTML(b,infos[S.start+k],S.start+k,nExtra,S.group)).join('')}
@@ -488,13 +486,14 @@ function pwHTML(ktere){
 /* ================= vykreslení ================= */
 const TABS={tiskopis:'Tiskopis',historie:'Historie',suroviny:'Suroviny',nastaveni:'Nastavení'};
 $('#nav').innerHTML='<div class="navdoc">Z-D-01-05</div>'+Object.keys(TABS).map(t=>
-  `<button type="button" class="navi" data-tab="${t}" onclick="A.tab('${t}')"><span class="ico">${ic(t,30)}</span>${TABS[t]}</button>`).join('');
-document.querySelector('.top .btn').innerHTML=ic('lock')+'Odhlásit';
+  `<button type="button" class="navi" data-tab="${t}" onclick="A.tab('${t}')"><span class="ico">${ic(t,30)}</span>${TABS[t]}</button>`).join('')+
+  `<button type="button" class="navi navout" onclick="A.odhlasit()"><span class="ico">${ic('lock',30)}</span>Odhlásit</button>`;
 function render(){
   if(!READY)return;
   const y=window.scrollY;
   document.querySelectorAll('.navi').forEach(t=>{if(t.dataset.tab===S.tab)t.setAttribute('aria-current','page');else t.removeAttribute('aria-current');});
   $('#nadpis').textContent=TABS[S.tab];
+  $('.top').hidden=S.tab==='tiskopis';   // na Tiskopisu bez nadpisu – obsah začíná hned nahoře
   $('#view').innerHTML=S.tab==='tiskopis'?viewTisk():(S.tab==='historie'?viewHist():(S.tab==='suroviny'?viewSur():viewNast()));
   renderPrint();
   window.scrollTo(0,y);
