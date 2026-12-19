@@ -457,7 +457,7 @@ const surFind=n=>surList().find(x=>normName(x.name)===normName(n));
 const surUse=n=>RECS.filter(q=>recLists(q).some(l=>l.some(i=>i.name===n))).length;
 let SZL=[],SZ=null;
 function nastTabs(){
-  return `<div class="subtabs" role="tablist">${[['receptury','Receptury'],['suroviny','Seznam surovin']].map(t=>
+  return `<div class="subtabs" role="tablist">${[['receptury','Receptury'],['suroviny','Seznam surovin'],['navod','Jak appka funguje']].map(t=>
     `<button type="button" class="stab" role="tab" aria-selected="${S.nast===t[0]}" onclick="A.nastTab('${t[0]}')">${t[1]}</button>`).join('')}</div>`;
 }
 function viewSeznam(){
@@ -534,6 +534,152 @@ function spOpen(){
 function spClose(){if(SP){SP.remove();SP=null;}}
 document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagation();spClose();}},true);
 
+/* ================= Nastavení → Jak appka funguje (popis + audit) =================
+   Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
+const NAVOD_STAV='19. 12. 2026 · appka verze 17';
+function viewNavod(){
+  const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
+  const dny=new Set(BATCHES.map(b=>b.datum)).size;
+  const sec=(id,t,h)=>`<div class="card doc" id="nv-${id}"><h2>${t}</h2>${h}</div>`;
+  const obsah=[['prehled','Přehled'],['tok','Jak je to provázané'],['prihlaseni','Přihlášení a hesla'],['tiskopis','Tiskopis'],['michani','Nové míchání a úprava'],
+    ['tisk','Tisk A4'],['historie','Historie'],['suroviny','Suroviny – data spotřeby'],['nastaveni','Nastavení'],['data','Kde jsou data a jak jsou chráněná'],
+    ['zarizeni','Počítač a tablet'],['audit','Audit – co funguje a co zatím ne'],['technika','Technické údaje pro údržbu']];
+  let h=`<div class="card doc"><div class="cardhead"><h2>Jak appka funguje</h2><span class="nvstav">stav k ${NAVOD_STAV}</span></div>
+    <p>Kompletní popis appky: co umí, jak co funguje a jak spolu jednotlivé části souvisí. Na konci je audit (co je ověřené a co appka zatím neumí) a technické údaje pro budoucí úpravy.</p>
+    <div class="nvstat"><span><b>${BATCHES.length}</b> míchání v ${dny} dnech</span><span><b>${RECS.length}</b> receptur</span><span><b>${L.length}</b> surovin v seznamu</span><span><b>${sZad} / ${sDat}</b> surovin má zadané datum spotřeby</span></div>
+    <nav class="nvobsah" aria-label="Obsah">${obsah.map((o,i)=>`<button type="button" onclick="document.getElementById('nv-${o[0]}').scrollIntoView({block:'start'})">${i+1}. ${o[1]}</button>`).join('')}</nav></div>`;
+
+  h+=sec('prehled','1. Přehled',`
+    <p>Online náhrada papírového tiskopisu <b>Z-D-01-05 Denní výkaz masírování</b>. Zapisuje se do ní každé míchání (masírování) masa: receptura, výrobek, množství masa, data spotřeby masa i všech surovin a kdo míchal. Appka sama spočítá množství surovin podle receptury a vytiskne tiskopis A4 ve stejné podobě jako papírový.</p>
+    <ul><li>Běží v prohlížeči na adrese <b>comrico.github.io/masirovani</b> – na tabletu i na počítači, nic se neinstaluje.</li>
+    <li>Všechna zařízení vidí stejná data ve stejnou chvíli (co se zapíše na tabletu, hned se objeví na počítači).</li>
+    <li>Hlavní menu: <b>Tiskopis</b> (dnešní práce), <b>Historie</b> (dohledání), <b>Suroviny</b> (data spotřeby), <b>Nastavení</b> (receptury, seznam surovin, hesla, zálohy – pod druhým heslem) a <b>Odhlásit</b>.</li></ul>`);
+
+  h+=sec('tok','2. Jak je to provázané',`
+    <div class="nvtok"><span>Seznam surovin</span><i>→</i><span>Receptury</span><i>→</i><span>Nové míchání</span><i>→</i><span>Tiskopis · Tisk · Historie · Excel</span></div>
+    <ol><li><b>Seznam surovin</b> (Nastavení) je jediné místo, kde se surovina zakládá a pojmenovává. Určuje název, jednotku (kg / l) a jestli má datum spotřeby.</li>
+    <li><b>Receptura</b> si suroviny bere jen ze seznamu (okno „přidat surovinu“) a ke každé určí množství na 100 kg masa, případně pevné dávky.</li>
+    <li><b>Nové míchání</b>: vybereš recepturu a zadáš kg masa → appka spočítá suroviny. Data spotřeby surovin předvyplní ze záložky <b>Suroviny</b>.</li>
+    <li>Po uložení se míchání objeví na <b>Tiskopisu</b> (a v tisku, Historii a Excelu). Když v míchání změníš datum suroviny, propíše se zpět do záložky Suroviny jako nové výchozí.</li>
+    <li>Uložené míchání si drží <b>vlastní kopii</b> surovin, množství a dat. Pozdější úprava receptury nebo přejmenování suroviny už zapsaná míchání nezmění – výkaz zůstává takový, jaký byl v den zápisu.</li></ol>
+    <p>Přejmenování suroviny v seznamu se propíše do všech receptur i do záložky Suroviny (datum i pořadí jdou s ní). Seznam se navíc sám doplňuje o suroviny, které jsou v recepturách nebo mají datum, ale v seznamu ještě nejsou.</p>`);
+
+  h+=sec('prihlaseni','3. Přihlášení a hesla',`
+    <ul><li><b>Heslo do appky</b> – společné pro všechny, zadává se jednou ráno na každém zařízení. Platí do půlnoci. Po půlnoci appka sama odhlásí (ne uprostřed rozepsaného míchání – počká, až se okno zavře) a ráno se zeptá znovu.</li>
+    <li><b>Heslo do Nastavení</b> – druhé, rozdílné heslo. Chrání receptury, seznam surovin, hesla a nahrávání souborů. Po zadání zůstane odemčeno 10 minut (každá další akce dobu prodlouží), pak se Nastavení samo zamkne.</li>
+    <li>Žádná jména ani e-maily – kdo míchal a kdo zapsal, se vybírá u každého míchání.</li>
+    <li>Hesla se mění v Nastavení → Receptury → Hesla (aspoň 4 znaky, musí být rozdílná). Po změně hesla do appky se ostatní zařízení zeptají na nové nejpozději další ráno.</li>
+    <li>Úplně první spuštění ukázalo okno pro nastavení obou hesel – jde to jen jednou.</li>
+    <li><b>Odhlásit</b> (červeně dole v menu) odhlásí hned a zamkne i Nastavení.</li></ul>`);
+
+  h+=sec('tiskopis','4. Tiskopis',`
+    <ul><li>Nahoře datum dne: šipky o den zpět / vpřed, kalendář a tlačítko <b>Dnes</b>. Vpravo <b>Tisk</b>.</li>
+    <li>Dvě skupiny: <b>Ostatní výrobky</b> (modrá) a <b>Stripsy</b> (červená), u každé počet míchání a kg masa za den. Klepnutím se přepíná.</li>
+    <li>Každé míchání je jedna karta (= jeden sloupec papírového tiskopisu). <b>Nejnovější je vlevo</b>, hned za tlačítkem „Přidat míchání“.</li>
+    <li>Karta: číslo míchání a kg masa, název výrobku (vždy na 2 řádky), <b>Spotřeba masa</b> zeleně na třetím řádku, poznámka, pak jen <b>použité</b> suroviny – vždy v pořadí voda, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, olej, další. Pod názvem suroviny její datum spotřeby. Dole kdo masíroval a kdo zapsal (barva podle člověka).</li>
+    <li>Řádky mají ve všech kartách stejnou výšku, aby se daly porovnávat. Na počítači se karty natáhnou na výšku obrazovky.</li>
+    <li>Když je míchání víc, než se vejde, listuje se tlačítky <b>zpět / další</b>. Údaj „List 1 / 2“ odpovídá tištěným listům (8 míchání na list).</li>
+    <li>Klepnutím na kartu se míchání otevře k úpravě.</li></ul>`);
+
+  h+=sec('michani','5. Nové míchání a úprava',`
+    <p>Tlačítko <b>Přidat míchání</b> otevře okno ve skupině, která je právě vybraná (u Stripsů červené). Datum masírování se předvyplní podle zobrazeného dne.</p>
+    <ol><li><b>Receptura</b> – nabízí jen receptury dané skupiny; oblíbené (hvězda) nahoře, pak podle podskupin.</li>
+    <li><b>Výrobek</b> – když má receptura jen jeden, doplní se sám.</li>
+    <li><b>Maso</b>: datum spotřeby masa (až 3 data; u nového míchání se předvyplní z posledního míchání stejné receptury) a množství masa v kg. U Stripsů jsou tlačítka <b>100 kg</b> a <b>150 kg</b> a vedle pole na jiné množství.</li>
+    <li><b>Kdo míchal</b>: Masíroval a Autor záznamu – výběr ze seznamu jmen, předvyplní se podle posledního míchání; „Jiné jméno…“ dovolí napsat jiné.</li>
+    <li><b>Suroviny</b> se spočítají samy: množství na 100 kg × kg masa ÷ 100, zaokrouhleno na 2 desetinná místa (polovina dolů, 0,195 → 0,19). Když má receptura pro přesně toto množství <b>pevnou dávku</b>, použije se ta (zelené upozornění). Data spotřeby surovin se předvyplní ze záložky Suroviny, u surovin „bez data“ (voda) se nezadávají.</li>
+    <li>Má-li receptura nastavenou sůl pro nesolenou surovinu, objeví se zaškrtávátko <b>Nesolená surovina</b> – sůl se pak počítá podle této hodnoty.</li>
+    <li>Poznámka k dávkování z receptury se ukáže nad surovinami. Vlastní <b>Poznámka</b> k míchání je volitelná.</li></ol>
+    <ul><li><b>Uložit</b> jde, jen když je vyplněno vše s hvězdičkou; appka napíše, co chybí.</li>
+    <li>Když se uložení nepovede (třeba vypadne Wi-Fi), okno zůstane otevřené a nic se neztratí – stačí zkusit znovu.</li>
+    <li><b>Smazat</b> míchání ho odstraní z výkazu, ale v databázi i v historii změn zůstane (nic se nemaže natrvalo).</li>
+    <li>Na tabletu se datum vybírá rolovacím kolečkem (den – měsíc – rok, měsíc jako „Leden – 01“).</li></ul>`);
+
+  h+=sec('tisk','6. Tisk A4',`
+    <ul><li>Tlačítko <b>Tisk</b> vytiskne tiskopis zobrazeného dne – všechny skupiny, které ten den mají míchání, každou na vlastní list(y).</li>
+    <li>Podoba odpovídá papírovému tiskopisu: hlavička (druh dokumentu Záznam (Z), název, číslo Z-D-01-05), datum, sloupce míchání 1, 2, 3… zleva, řádky výrobek, datum spotřeby, množství masa, pevné řádky (voda v litrech, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, rostlinný olej), další suroviny a podpis; patička účinnost od 1.1.2010, vydání 2, změna 1, účinnost změny 31.7.2020.</li>
+    <li>Na jeden list se vejde 8 míchání, další jdou na další list.</li>
+    <li>U Stripsů nemají sůl, nástřik 25 %, danine a olej pevný řádek – když je receptura použije, jsou mezi dalšími surovinami.</li>
+    <li>Pořadí v tisku je vždy 1, 2, 3… zleva (obrácené pořadí „nejnovější vlevo“ platí jen na obrazovce).</li></ul>`);
+
+  h+=sec('historie','7. Historie',`
+    <ul><li>Filtr podle receptury, tři týdny vedle sebe (tento, minulý, starší – listuje se „starší / novější“), u každého počet míchání a kg.</li>
+    <li>Po výběru týdne dny, které mají záznam, a pod nimi karty míchání se všemi surovinami, množstvími a daty spotřeby.</li>
+    <li><b>Otevřít tiskopis</b> skočí na Tiskopis daného dne (odtud jde i vytisknout). Klepnutím na kartu se míchání otevře k úpravě.</li>
+    <li><b>Excel</b> stáhne všechny záznamy (viz Nastavení → Data).</li></ul>`);
+
+  h+=sec('suroviny','8. Suroviny – data spotřeby',`
+    <ul><li>Všechny suroviny ze Seznamu surovin, které mají datum spotřeby (bez vody a dalších „bez data“), i ty, které ještě nejsou v žádné receptuře.</li>
+    <li>Datum, které tu je, se <b>předvyplní při dalším míchání</b>. Když přijde nová dodávka, přepíše se tady (nebo přímo v míchání – pak se sem propíše samo).</li>
+    <li><b>Červeně</b> = po datu spotřeby, <b>oranžově</b> = zbývá do 7 dnů. U každé suroviny je i kdy a v jaké receptuře byla naposledy použita.</li>
+    <li>Pořadí se urovná přetažením za úchyt vlevo (na počítači i šipkami na klávesnici). Pořadí je <b>společné pro všechna zařízení</b>. Suroviny bez pořadí jsou na konci, seřazené podle data.</li>
+    <li>Křížek smaže datum suroviny.</li>
+    <li>Na velké obrazovce ve dvou sloupcích.</li></ul>`);
+
+  h+=sec('nastaveni','9. Nastavení',`
+    <p>Vstup chrání heslo do Nastavení. Nahoře záložky <b>Receptury</b>, <b>Seznam surovin</b> a <b>Jak appka funguje</b>.</p>
+    <h3>Receptury</h3>
+    <ul><li>Receptury podle skupin; hvězda = oblíbená (nahoře při výběru v míchání).</li>
+    <li>Úprava receptury: název, skupina na tiskopisu, podskupina (třídění při výběru), poznámka k dávkování, sůl pro nesolenou surovinu, seznam výrobků, suroviny.</li>
+    <li>Suroviny se přidávají tlačítkem <b>přidat surovinu</b> – otevře okno se seznamem všech surovin a hledáním (stačí psát bez háčků). Název, jednotka a „bez data“ se berou ze Seznamu surovin. Vyplňuje se množství na 100 kg a případně <b>pevné dávky</b> (přesné množství pro dané kg masa, např. 100 a 150 kg).</li>
+    <li>„Každý výrobek má vlastní suroviny“ – když se výrobky jedné receptury liší složením.</li>
+    <li>Smazání receptury nemění už uložená míchání.</li></ul>
+    <h3>Seznam surovin</h3>
+    <ul><li>Všechny suroviny s jednotkou a počtem receptur, kde jsou. Klepnutím úprava názvu, jednotky a „bez data spotřeby“; <b>Přidat surovinu</b> založí novou (dvakrát stejný název nejde).</li>
+    <li>Změna se propíše do všech receptur a do záložky Suroviny. Už uložená míchání zůstanou, jak byla zapsaná.</li>
+    <li>Šest pevných řádků tiskopisu (voda, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, olej) přejmenovat nejde – tiskopis je podle názvu řadí do pevných řádků. Jednotku a „bez data“ změnit jde.</li></ul>
+    <h3>Další části (pod Recepturami)</h3>
+    <ul><li><b>Záloha receptur</b> – uloží receptury a oblíbené do souboru; načtení ze souboru (pod heslem) stávající receptury přepíše.</li>
+    <li><b>Data</b> – Export do Excelu: všechna míchání, každá surovina ve vlastním sloupci s množstvím a datem spotřeby.</li>
+    <li><b>Hesla</b> – změna hesla do appky a do Nastavení.</li>
+    <li><b>Převod dat ze staré appky</b> – načte soubor ze zařízení, kde se dřív zapisovalo jen do prohlížeče (míchání, data surovin, receptury, oblíbené). Míchání, která už online jsou, se nezdvojí.</li></ul>`);
+
+  h+=sec('data','10. Kde jsou data a jak jsou chráněná',`
+    <ul><li>Data jsou v online databázi (Supabase, servery ve Frankfurtu). Samotná stránka žádná data neobsahuje – bez hesla z ní nic nevyčteš.</li>
+    <li>Práva hlídá <b>databáze</b>, ne jen stránka: heslo do appky smí číst a zapisovat míchání a data surovin; heslo do Nastavení navíc receptury, seznam surovin a hesla.</li>
+    <li><b>Nic se nemaže natrvalo.</b> Smazané míchání je jen označené jako smazané.</li>
+    <li><b>Historie změn</b>: databáze si ke každé změně sama zapíše kdy, kterým heslem (appka / nastavení) a jak to vypadalo před a po. Dá se tak dohledat každá úprava výkazu.</li>
+    <li><b>Noční záloha</b>: každou noc ve 2:30 se všechna data včetně historie změn uloží do soukromého úložiště jako soubor za každý den.</li>
+    <li><b>Živé obnovování</b>: změna z jednoho zařízení se na ostatních ukáže hned. Po probuzení tabletu se data načtou znovu.</li>
+    <li>Bez internetu se nic neuloží – appka to vždy napíše a rozepsané okno nechá otevřené.</li></ul>`);
+
+  h+=sec('zarizeni','11. Počítač a tablet',`
+    <ul><li><b>Počítač s myší</b>: kompaktní vzhled, menší písmo, víc karet vedle sebe (až 6), menu vlevo, výběr data klasickým kalendářem.</li>
+    <li><b>Tablet / dotyk</b>: velké prvky na prst, menu dole, výběr data rolovacím kolečkem, přetahování surovin prstem.</li>
+    <li>Appka to pozná sama podle toho, jestli má zařízení myš.</li></ul>`);
+
+  h+=sec('audit','12. Audit – co funguje a co zatím ne',`
+    <h3>Ověřeno (19. 12. 2026 – na zkušebních datech a kontrolou v databázi)</h3>
+    <ul class="nvok"><li>Přihlášení heslem do appky a odemčení Nastavení druhým heslem; práva hlídá databáze.</li>
+    <li>Zápis, úprava a smazání míchání; přepočet surovin, pevné dávky, 100/150 kg u Stripsů; uložené míchání drží svá data.</li>
+    <li>Tiskopis: nejnovější vlevo, jen použité suroviny, stejná výška řádků, Spotřeba masa na 3. řádku.</li>
+    <li>Tisk A4 shodný s původní appkou (porovnáno při úpravách vzhledu).</li>
+    <li>Suroviny: data, barvy, společné pořadí přetažením (myš i dotyk v napodobení tabletu).</li>
+    <li>Seznam surovin: přidání, přejmenování s propsáním do receptur a dat, ochrana pevných řádků, výběr suroviny do receptury z okna.</li>
+    <li>Přejmenování „Sůl kuchyňská“ → „Jedlá sůl“ v databázi (receptury, datum, pořadí).</li>
+    <li>Noční záloha – první běh spuštěný ručně proběhl v pořádku; automaticky poprvé v noci na 20. 12.</li>
+    <li>Rozdělení vzhledu počítač / tablet, rolovací výběr data, bez chyb v konzoli.</li></ul>
+    <h3>Omezení a co appka zatím neumí</h3>
+    <ul class="nvpoz"><li>Seznam jmen Masíroval / Autor záznamu nejde v appce upravit (jen v databázi); „Jiné jméno…“ se do seznamu neuloží.</li>
+    <li>Historie změn je jen v databázi a v noční záloze – appka ji zatím nezobrazuje.</li>
+    <li>Suroviny ze seznamu nejde mazat.</li>
+    <li>Starší míchání zapsaná se „Sůl kuchyňská“ ukazují na tiskopisu nový název, ale v Excelu mají vlastní sloupec „Sůl kuchyňská“.</li>
+    <li>Přejmenování receptury nemění název v už uložených mícháních (záměr) – v Historii se pak ve filtru nabízí oba názvy.</li>
+    <li>Data ze staré appky (zařízení, kde se zapisovalo jen do prohlížeče) zatím nejsou převedená.</li>
+    <li>Rolovací výběr data a přetahování surovin nebyly vyzkoušeny na skutečném iPadu, jen v napodobení tabletu.</li>
+    <li>Bez internetu nejde zapisovat (záměr – data jsou jen online).</li>
+    <li>Odhlášení o půlnoci proběhne, jen když appka běží a není otevřené žádné okno; jinak při dalším otevření appky.</li></ul>`);
+
+  h+=sec('technika','13. Technické údaje pro údržbu',`
+    <ul><li><b>Web</b>: GitHub Pages, veřejné úložiště comrico/masirovani – obsahuje jen stránku (index.html, app.js, styl.css, knihovny v lib/: Supabase, SheetJS pro Excel, písma). Receptury ani hesla v něm nejsou. Verze souborů se zvedá parametrem <code>?v=</code> v index.html.</li>
+    <li><b>Databáze</b> (Supabase): tabulky <code>michani</code> (každé míchání vč. kopie surovin, příznak smazano), <code>suroviny_datumy</code> (název, datum spotřeby, pořadí), <code>nastaveni</code> (klíče receptury, oblibene, lide = seznamy jmen, suroviny = seznam surovin), <code>historie_zmen</code> (automaticky přes trigger), <code>role_uzivatelu</code> a <code>stav</code> (interní).</li>
+    <li><b>Hesla</b> = dva skryté účty (appka / nastavení); pravidla RLS podle role. Změna hesla přes funkci <code>zmen_heslo</code> (jen s heslem do Nastavení).</li>
+    <li><b>Záloha</b>: GitHub Actions v soukromém úložišti každou noc volá funkci <code>zaloha_vse</code> s tajným klíčem a uloží soubor <code>zalohy/RRRR-MM-DD.json</code>. Obnovu ze zálohy provede Claude.</li>
+    <li><b>Pevné řádky</b> tiskopisu se poznají podle názvu suroviny (voda, jedlá sůl / sůl kuchyňská, nástřik 25 %, nástřik 30 % / final 30 %, danine, olej rostlinný / rostlinný olej).</li>
+    <li>Při každé změně appky aktualizovat tuto záložku (datum a verze nahoře).</li></ul>`);
+  return nastTabs()+h;
+}
+
 /* ================= nastavení ================= */
 function recTile(r,i){
   const fav=FAV.indexOf(r.name)>=0;
@@ -543,6 +689,7 @@ function recTile(r,i){
 }
 function viewNast(){
   if(S.nast==='suroviny')return nastTabs()+viewSeznam();
+  if(S.nast==='navod')return viewNavod();
   let h=nastTabs()+`<div class="card"><div class="cardhead"><h2>Receptury</h2><button type="button" class="btn" onclick="A.recNew()">${ic('plus')}Přidat recepturu</button></div>
     <p class="hint">Klepnutím na hvězdu označíš oblíbenou recepturu (v seznamu bude nahoře). Klepnutím na název recepturu upravíš.</p>`;
   Object.keys(GROUPS).forEach(g=>{

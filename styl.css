@@ -296,6 +296,27 @@ table.ing td.reu{color:var(--muted);text-align:center}
 .spi:hover:not(:disabled){border-color:var(--pri);background:var(--pri-soft)}
 .spi:disabled{opacity:.45}
 
+/* Nastavení → Jak appka funguje */
+.doc{scroll-margin-top:16px}
+.doc p,.doc li{font-size:18px;line-height:1.5}
+.doc p{margin:6px 0 10px}
+.doc ul,.doc ol{margin:6px 0 12px;padding-left:26px}
+.doc li{margin:5px 0}
+.doc h3{margin:18px 0 6px}
+.doc code{font-size:.9em;background:var(--surf2);border:1px solid var(--line);border-radius:6px;padding:0 5px}
+.nvstav{font-size:15px;color:var(--muted)}
+.nvstat{display:flex;flex-wrap:wrap;gap:10px;margin:10px 0 14px}
+.nvstat span{background:var(--surf2);border:1px solid var(--line);border-radius:var(--rs);padding:8px 14px;font-size:16px;color:var(--muted)}
+.nvstat b{color:var(--text);font-size:19px}
+.nvobsah{display:grid;grid-template-columns:repeat(auto-fill,minmax(260px,1fr));gap:8px}
+.nvobsah button{text-align:left;min-height:48px;padding:8px 14px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf);color:var(--pri);font-size:17px;font-weight:700}
+.nvobsah button:hover{border-color:var(--pri);background:var(--pri-soft)}
+.nvtok{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:6px 0 12px}
+.nvtok span{background:var(--pri-soft);color:var(--pri);border:2px solid var(--pri);border-radius:var(--rs);padding:8px 14px;font-weight:800;font-size:17px}
+.nvtok i{font-style:normal;font-size:22px;color:var(--muted);font-weight:700}
+.nvok li::marker{color:var(--maso)}
+.nvpoz li::marker{color:var(--soon)}
+
 /* rolovací výběr data (jen tablet) */
 .dpick{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px}
 .dpbox{background:var(--surf);border-radius:var(--r);width:min(560px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;gap:16px}
@@ -430,6 +451,13 @@ table.ing td.reu{color:var(--muted);text-align:center}
   .blok{padding:12px 16px 14px;margin-bottom:14px;border-width:1.5px}
   .blok h4{font-size:17px;margin-bottom:8px}
   .stab{min-height:42px;font-size:16px;padding:0 18px;border-width:1.5px}
+  .doc p,.doc li{font-size:14.5px}
+  .nvstat span{font-size:13px;padding:6px 12px}
+  .nvstat b{font-size:15px}
+  .nvobsah{grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:6px}
+  .nvobsah button{min-height:38px;font-size:14px;padding:6px 12px;border-width:1.5px}
+  .nvtok span{font-size:14px;padding:6px 12px;border-width:1.5px}
+  .nvstav{font-size:13px}
   .szlist{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
   .szrow{min-height:54px;padding:8px 14px;border-width:1.5px}
   .szn b{font-size:16px}
