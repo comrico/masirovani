@@ -230,18 +230,18 @@ function gridHTML(slots,nExtra,mode,group){
   return h;
 }
 
-// karta = jedno míchání (sloupec tiskopisu); všechny karty mají stejné řádky ve stejné výšce
+// karta = jedno míchání (sloupec tiskopisu); jen použité suroviny, vždy v pořadí voda, sůl, nástřiky, danine, olej, další;
+// řádky mají ve všech kartách stejnou výšku
 const FIX_KRATKE={voda:'voda',sul:'sůl',n25:'nástřik 25%',n30:'nástřik 30%',danine:'danine',olej:'olej'};
 function mRow(label,i,isVoda){
   if(!i)return `<span class="mc-row off"><span class="mc-l"><span class="mc-n">${esc(label)}</span></span><span class="mc-v"><b>–</b></span></span>`;
   // vlevo název suroviny a pod ním její datum spotřeby (když je zadané), vpravo množství
   return `<span class="mc-row"><span class="mc-l" title="${esc(label)}"><span class="mc-n">${esc(label)}</span>${i.datum&&!i.noDate?`<span class="mc-d">do ${fmtD(i.datum)}</span>`:''}</span><span class="mc-v"><b>${fmtNum(i.mnozstvi)} ${isVoda?'l':esc(i.unit)}</b></span></span>`;
 }
-function mcardHTML(b,info,idx,nExtra,group){
+function mcardHTML(b,info,idx){
   const c=barva(b.masiroval);
-  let rows=FIXED.filter(f=>!(group==='stripsy'&&HIDE_STRIPSY.indexOf(f.key)>=0))
-    .map(f=>mRow(FIX_KRATKE[f.key],info.fixed[f.key],f.key==='voda')).join('');
-  for(let r=0;r<nExtra;r++){const i=info.extras[r];rows+=i?mRow(i.name,i,false):'<span class="mc-row"></span>';}
+  let rows=FIXED.filter(f=>info.fixed[f.key]).map(f=>mRow(FIX_KRATKE[f.key],info.fixed[f.key],f.key==='voda')).join('');
+  info.extras.forEach(i=>{rows+=mRow(i.name,i,false);});
   return `<button type="button" class="mcard" onclick="A.edit(${b.id})">
     <span class="mc-head"><span class="mc-top"><span class="mc-num">míchání ${idx+1}</span><span class="mc-kg">${fmtNum(b.kg)}<small> kg</small></span></span>
       <span class="mc-vyr${b.poznamka?' c2':''}">${esc(b.vyrobek)}</span>${b.poznamka?`<span class="mc-pozn">${esc(b.poznamka)}</span>`:''}</span>
@@ -257,9 +257,9 @@ function viewTisk(){
   const maxStart=Math.max(0,Math.floor((list.length-1)/cols)*cols);
   S.start=Math.min(Math.floor(Math.max(0,S.start)/cols)*cols,maxStart);
   const infos=list.map(splitBatch);
-  // počet řádků „dalších surovin“ podle všech míchání dne a skupiny (ne jen zobrazené stránky)
-  const nExtra=Math.max.apply(null,[0].concat(infos.map(x=>x.extras.length)));
-  const shown=list.slice(S.start,S.start+cols);
+  // na obrazovce nejnovější míchání vlevo (hned za „Přidat míchání“); tisk zůstává 1, 2, 3… zleva
+  const shown=list.map((b,i)=>i).reverse().slice(S.start,S.start+cols);
+  const lo=shown.length?Math.min.apply(null,shown):0,hi=shown.length?Math.max.apply(null,shown):0;
   const isToday=S.day===todayStr();
   const kgSum=list.reduce((s,b)=>s+(+b.kg||0),0);
   let h=`<div class="daybar">
@@ -277,12 +277,12 @@ function viewTisk(){
   }).join('')+'</div>';
   h+=`<div class="pager">
     <button type="button" class="btn out" onclick="A.pg(-1)"${S.start<=0?' disabled':''}>${ic('left')}zpět</button>
-    <div class="info">List ${Math.floor(S.start/SHEET)+1} / ${sheets} · ${list.length?'míchání '+(S.start+1)+'–'+(S.start+shown.length):'zatím žádné míchání'}</div>
+    <div class="info">List ${Math.floor(hi/SHEET)+1} / ${sheets} · ${list.length?'míchání '+(lo+1)+'–'+(hi+1):'zatím žádné míchání'}</div>
     <button type="button" class="btn out" onclick="A.pg(1)"${S.start+cols>=list.length?' disabled':''}>další${ic('right')}</button>
   </div>`;
   h+=`<div class="cards g-${S.group}" style="grid-template-columns:${cols>1?'var(--addw) repeat('+cols+',minmax(0,1fr))':'1fr'}">
     <button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
-    ${shown.map((b,k)=>mcardHTML(b,infos[S.start+k],S.start+k,nExtra,S.group)).join('')}
+    ${shown.map(i=>mcardHTML(list[i],infos[i],i)).join('')}
   </div>`;
   h+=`<p class="tot"><b>${GROUPS[S.group]} celkem: ${list.length} ${plural(list.length)}, ${fmtNum(kgSum)} kg.</b> Klepnutím do sloupce míchání upravíš, klepnutím na „Přidat míchání“ přidáš nové.</p>`;
   return h;
@@ -501,9 +501,10 @@ function render(){
 }
 // počítač: karty míchání dorostou až ke spodku obrazovky, řádky se rovnoměrně roztáhnou (46–80 px)
 function fitCards(){
-  const cards=document.querySelector('.cards'),card=cards&&cards.querySelector('.mcard');
-  if(!card||!MYS.matches)return;
-  const rows=card.querySelectorAll('.mc-row');if(!rows.length)return;
+  const cards=document.querySelector('.cards');if(!cards||!MYS.matches)return;
+  let card=null,rows=[];
+  cards.querySelectorAll('.mcard').forEach(c=>{const r=c.querySelectorAll('.mc-row');if(r.length>rows.length){card=c;rows=r;}});
+  if(!card)return;
   const h0=rows[0].getBoundingClientRect().height,H=card.getBoundingClientRect().height;
   const tot=document.querySelector('.tot'),pod=(tot?tot.offsetHeight+16:0)+28;
   const volno=window.innerHeight-(cards.getBoundingClientRect().top+window.scrollY)-pod;
@@ -954,8 +955,8 @@ window.A={
     const bi=BATCHES.findIndex(b=>b.id===nb.id);
     if(bi>=0)BATCHES[bi]=nb;else BATCHES.push(nb);
     S.day=nb.datum;S.group=nb.skupina;
-    const idx=dayBatches(nb.datum,nb.skupina).findIndex(b=>b.id===nb.id),c=viewCols();
-    S.start=Math.floor(idx/c)*c;
+    const dl=dayBatches(nb.datum,nb.skupina),idx=dl.findIndex(b=>b.id===nb.id),c=viewCols();
+    S.start=Math.floor((dl.length-1-idx)/c)*c;   // na obrazovce je nejnovější vlevo
     closeOverlay();render();
     toast('✓ Míchání uloženo — '+GROUPS[nb.skupina]+', sloupec '+(idx+1));
   },
