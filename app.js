@@ -582,7 +582,7 @@ function personHTML(field,label,list){
     <input type="text" id="ed-${field}-c" placeholder="Zadej jméno" value="${custom?esc(v):''}" style="${custom?'':'display:none;'}margin-top:8px" oninput="A.personText('${field}',this.value)"></div>`;
 }
 function spHTML(){
-  return ED.spotreby.map((d,i)=>`<div class="sprow"><input type="date" value="${esc(d)}" aria-label="Datum spotřeby výrobku ${i+1}" oninput="A.sp(${i},this.value)">${ED.spotreby.length>1?xBtn(`A.spDel(${i})`,'Odebrat datum'):''}</div>`).join('')
+  return ED.spotreby.map((d,i)=>`<div class="sprow"><input type="date" value="${esc(d)}" aria-label="Datum spotřeby masa ${i+1}" oninput="A.sp(${i},this.value)">${ED.spotreby.length>1?xBtn(`A.spDel(${i})`,'Odebrat datum'):''}</div>`).join('')
     +(ED.spotreby.length<3?`<button type="button" class="btn sec" onclick="A.spAdd()">${ic('plus')}další datum spotřeby</button>`:'');
 }
 function ingHTML(){
@@ -613,11 +613,13 @@ function editorHTML(){
       <div><label for="ed-rec">Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
       <div><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>
     </div>
-    <div class="fld"><label>Datum spotřeby výrobku * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
-    <div id="ed-sp" class="splist">${spHTML()}</div></div>
-    <div class="grid3">
-      <div><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>
-      ${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}
+    <div class="blok"><h4>Maso</h4>
+      <div class="fld"><label>Datum spotřeby masa * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
+      <div id="ed-sp" class="splist">${spHTML()}</div></div>
+      <div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>
+    </div>
+    <div class="blok"><h4>Kdo míchal</h4>
+      <div class="grid2" style="margin-bottom:0">${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}</div>
     </div>
     <h3>Suroviny</h3>${note?`<div class="hint warn">${ic('poznamka',22)}<span>${esc(note)}</span></div>`:''}
     <div id="ed-ing">${ingHTML()}</div>
