@@ -245,7 +245,7 @@ function mcardHTML(b,info,idx){
   return `<button type="button" class="mcard" onclick="A.edit(${b.id})">
     <span class="mc-head"><span class="mc-top"><span class="mc-num">míchání ${idx+1}</span><span class="mc-kg">${fmtNum(b.kg)}<small> kg</small></span></span>
       <span class="mc-vyr${b.poznamka?' c2':''}">${esc(b.vyrobek)}</span>${b.poznamka?`<span class="mc-pozn">${esc(b.poznamka)}</span>`:''}</span>
-    <span class="mc-sp">spotřeba<b>${(b.spotreby||[]).map(fmtD).join(', ')||'–'}</b></span>
+    <span class="mc-sp">Spotřeba masa<b>${(b.spotreby||[]).map(fmtD).join(', ')||'–'}</b></span>
     <span class="mc-rows">${rows}</span>
     <span class="mc-foot" style="background:${c[0]}"><span class="dot" style="background:${c[1]}"></span><span><b>${esc(b.masiroval)}</b>${b.autor?`<small>zapsal: ${esc(b.autor)}</small>`:''}</span></span>
   </button>`;
