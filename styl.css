@@ -1,5 +1,6 @@
 /* Denní výkaz masírování – vzhled „C · Velké dlaždice“ (verze 2, 19. 12. 2026) */
 :root{
+  --addw:170px;
   --bg:#EDF1F6;--surf:#FFFFFF;--surf2:#F5F7FA;--text:#0B1A2A;--muted:#475569;--line:#D8DFE8;--line2:#C3CDD9;
   --pri:#1D4ED8;--on-pri:#FFFFFF;--pri-soft:#E3EBFD;
   --exp:#B42318;--exp-bg:#FEE4E2;--exp-line:#F5B5AE;
@@ -35,7 +36,8 @@ svg{flex:none;display:block}
 .top .btn{min-height:48px;font-size:17px;padding:0 16px}
 .mono{font-family:var(--mono)}
 main{padding:22px 32px 32px;display:flex;flex-direction:column;gap:20px;max-width:1880px}
-@media (max-width:1099px){
+/* spodní lišta jen u dotykových zařízení (tablet) a na úzké obrazovce */
+@media (max-width:1099px) and (pointer:coarse),(max-width:640px){
   #app{display:block}
   .nav{position:fixed;left:0;right:0;bottom:0;top:auto;height:calc(var(--nav) + env(safe-area-inset-bottom));flex-direction:row;padding:10px 10px calc(10px + env(safe-area-inset-bottom));border-right:none;border-top:1px solid var(--line);gap:6px}
   .navdoc{display:none}
@@ -239,11 +241,143 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
 .toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:var(--text);color:#fff;padding:14px 24px;border-radius:14px;font-size:20px;font-weight:600;z-index:80;opacity:0;pointer-events:none;transition:opacity .15s;max-width:90%;display:flex;align-items:center;gap:10px}
 .toast.show{opacity:1}
 
-@media (max-width:1099px){.toast{bottom:128px}}
+@media (max-width:1099px) and (pointer:coarse),(max-width:640px){.toast{bottom:128px}}
 @media (max-width:900px){.grid3{grid-template-columns:repeat(2,minmax(0,1fr))}.two{grid-template-columns:1fr}}
 @media (max-width:760px){.rgrid,.cgrid,.weeks{grid-template-columns:1fr}.top .meta{display:none}}
 @media (max-width:640px){.grid2,.grid3,.groups{grid-template-columns:1fr}.surrow{flex-wrap:wrap}.dwrap{flex:1}.daybar input[type=date]{width:200px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
+
+/* ===== POČÍTAČ (ovládání myší): kompaktní, dobře čitelný vzhled. Tablet (prst) zůstává velký. ===== */
+@media (hover:hover) and (pointer:fine){
+  :root{--r:16px;--rs:10px;--addw:130px}
+  body{font-size:16px}
+  .nav{flex-basis:96px;padding:16px 10px;gap:6px}
+  .navdoc{font-size:13px;padding-bottom:10px}
+  .navi{font-size:14px;padding:10px 4px;gap:4px;border-radius:12px}
+  .navi svg{width:24px;height:24px}
+  .top{padding:18px 28px 0}
+  .top h1{font-size:28px}
+  .top .meta{font-size:14px}
+  .top .btn{min-height:38px;font-size:14px;padding:0 12px}
+  main{padding:16px 28px 28px;gap:16px}
+  h2{font-size:22px;margin-bottom:8px}
+  h3{font-size:18px;margin:18px 0 8px}
+  .card{padding:18px 20px}
+  .hint{font-size:15px;margin:2px 0 10px}
+  .hint.warn{padding:10px 14px}
+  .err{font-size:15px;padding:10px 14px}
+  label{font-size:14px;margin-bottom:5px}
+  input[type=text],input[type=password],input[type=date],select{min-height:44px;font-size:17px;padding:8px 14px;border-width:1.5px}
+  input[type=date],select,input.kgf{background-size:20px;background-position:right 12px center;padding-right:42px}
+  input[type=date]::-webkit-calendar-picker-indicator{width:44px}
+  .btn{min-height:44px;padding:0 16px;font-size:16px;gap:8px;border-width:1.5px}
+  .btn svg,.ibtn svg,.toast svg{width:20px;height:20px}
+  .ibtn{width:44px;height:44px;border-width:1.5px}
+  .ibtn.sm{width:32px;height:32px}
+  .ibtn.sm svg{width:16px;height:16px}
+  .row{gap:10px}
+  .pill{font-size:12px;padding:3px 10px}
+  .empty{font-size:17px;padding:36px 10px}
+  .empty svg{width:40px;height:40px}
+  /* tiskopis */
+  .daybar{gap:10px}
+  .daybar input[type=date]{width:190px}
+  .dayname{font-size:20px;gap:10px;margin-left:4px}
+  .groups{gap:12px}
+  .tile{padding:12px 18px;border-width:2px;gap:12px}
+  .gname{font-size:19px}
+  .gmeta{font-size:14px}
+  .check{width:24px;height:24px}
+  .check svg{width:16px;height:16px}
+  .pager .info{font-size:16px}
+  .legend,.lchip{font-size:14px}
+  .lchip{padding:4px 12px;gap:7px}
+  .dot{width:10px;height:10px}
+  .cards{gap:12px}
+  .addtile{font-size:17px;border-width:2px;gap:8px;min-height:96px}
+  .addtile svg{width:32px;height:32px}
+  .addtile small{font-size:13px}
+  .mc-head{height:116px;padding:12px 14px 0;gap:4px}
+  .mc-num{font-size:12px;letter-spacing:.6px}
+  .mc-kg{font-size:23px}
+  .mc-kg small{font-size:14px}
+  .mc-vyr{font-size:16px}
+  .mc-pozn{font-size:13px}
+  .mc-sp{height:46px;padding:4px 14px 0;font-size:13px}
+  .mc-rows{padding:0 14px 6px}
+  .mc-row{height:46px;padding-top:6px}
+  .mc-l{font-size:14px}
+  .mc-v b{font-size:16px}
+  .mc-v small{font-size:12px}
+  .mc-foot{padding:10px 14px;gap:10px}
+  .mc-foot b{font-size:15px}
+  .mc-foot small{font-size:12px}
+  .tot{font-size:15px}
+  /* historie */
+  .weeks{gap:12px}
+  .wname{font-size:19px}
+  .dtile{min-height:46px;padding:6px 14px;border-width:1.5px}
+  .dtile b{font-size:16px}
+  .dtile small{font-size:13px}
+  .dayhead{font-size:18px;padding:8px 8px 8px 20px;gap:12px}
+  .cgrid{grid-template-columns:repeat(auto-fill,minmax(420px,1fr));gap:12px}
+  .bcard{padding:14px 18px;gap:4px}
+  .bt b{font-size:17px}
+  .bt .kg{font-size:19px}
+  .bm{font-size:14px;gap:8px}
+  .badge{font-size:12px;padding:2px 10px}
+  .bi{font-size:14px;gap:2px;padding-top:8px}
+  .bi small{font-size:12px}
+  /* suroviny */
+  .surlist{gap:8px}
+  .surrow{padding:8px 8px 8px 16px;gap:12px;border-width:1.5px}
+  .surn b{font-size:17px}
+  .surn small{font-size:13px}
+  .stag{font-size:12px}
+  .stag svg{width:15px;height:15px}
+  .dwrap{width:190px}
+  .dwrap.prazdne::after{font-size:16px;left:14px}
+  /* nastavení */
+  .rgrid{grid-template-columns:repeat(auto-fill,minmax(300px,1fr));gap:10px}
+  .rt{min-height:62px;border-width:1.5px}
+  .rt .star{width:52px;border-right-width:1.5px}
+  .rt .star svg{width:24px;height:24px}
+  .rt .rn{padding:8px 14px}
+  .rt .rn b{font-size:16px}
+  .rt .rn small{font-size:13px}
+  .two{gap:16px}
+  /* okna */
+  .panel{max-width:960px}
+  .panel.wide{max-width:1100px}
+  .panel.small{max-width:440px}
+  .panel.login{max-width:500px}
+  .ph{padding:12px 12px 12px 20px;gap:12px}
+  .ph h2{font-size:23px;gap:10px}
+  .ph h2 svg{width:22px;height:22px}
+  .ph .sub{font-size:14px}
+  .panel .body{padding:16px 20px}
+  .panel .foot{padding:12px 20px;gap:10px}
+  .panel .foot .btn{min-height:46px;font-size:17px}
+  .fld{margin-bottom:14px}
+  .fld.narrow{max-width:260px}
+  .grid2,.grid3{gap:14px;margin-bottom:14px}
+  .splist .sprow input{width:200px}
+  .pw{margin-bottom:12px}
+  table.ing{font-size:16px}
+  table.ing th{font-size:13px;padding:8px 10px}
+  table.ing td{padding:6px 10px}
+  table.ing td.qty{font-size:19px}
+  table.ing input[type=date]{min-height:38px;font-size:16px;min-width:180px}
+  table.re input[type=text],table.re select{min-height:38px;font-size:16px;padding:4px 10px}
+  table.re select{padding-right:34px;background-position:right 8px center;min-width:72px}
+  table.re input[type=checkbox]{width:22px;height:22px}
+  table.re td .ibtn{width:38px;height:38px}
+  .nes{font-size:17px;padding:10px 14px;gap:12px}
+  .nes input{width:24px;height:24px}
+  .chk{font-size:16px;gap:10px}
+  .chk input{width:22px;height:22px}
+  .toast{font-size:16px;padding:12px 20px}
+}
 
 /* ===== tiskopis na papíře (vzhled beze změny) ===== */
 #print-root{font-family:'Calibri','Carlito','Segoe UI',Arial,sans-serif;font-size:19px;line-height:normal;color:#1a1a1a}

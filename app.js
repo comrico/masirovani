@@ -35,7 +35,10 @@ const parseNum=v=>{const s=String(v==null?'':v).replace(/\s/g,'').replace(',','.
 const plural=n=>'míchání';
 const normName=s=>String(s).toLowerCase().replace(/\s+/g,' ').trim();
 const newId=()=>Date.now()*1000+Math.floor(Math.random()*1000);
-const viewCols=()=>{const w=window.innerWidth;return w>=1300?4:(w>=900?3:(w>=640?2:1));};   // počet karet míchání na obrazovce
+const MYS=window.matchMedia('(hover:hover) and (pointer:fine)');   // počítač s myší = kompaktní vzhled, víc karet
+const viewCols=()=>{const w=window.innerWidth;   // počet karet míchání na obrazovce
+  if(MYS.matches)return w>=1700?6:(w>=1400?5:(w>=1120?4:(w>=850?3:(w>=600?2:1))));
+  return w>=1300?4:(w>=900?3:(w>=640?2:1));};
 
 /* ================= ikony (inline SVG) ================= */
 const IC={
@@ -271,7 +274,7 @@ function viewTisk(){
   </div>`;
   const jmena=Array.from(new Set(list.map(b=>b.masiroval).filter(Boolean)));
   if(jmena.length)h+=`<div class="legend">Masíroval:${jmena.map(n=>{const c=barva(n);return `<span class="lchip" style="background:${c[0]}"><span class="dot" style="background:${c[1]}"></span>${esc(n)}</span>`;}).join('')}</div>`;
-  h+=`<div class="cards" style="grid-template-columns:${cols>1?'170px repeat('+cols+',minmax(0,1fr))':'1fr'}">
+  h+=`<div class="cards" style="grid-template-columns:${cols>1?'var(--addw) repeat('+cols+',minmax(0,1fr))':'1fr'}">
     <button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
     ${shown.map((b,k)=>mcardHTML(b,infos[S.start+k],S.start+k,nExtra,S.group)).join('')}
   </div>`;
