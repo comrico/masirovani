@@ -125,7 +125,9 @@ input[type=checkbox]{accent-color:var(--pri);cursor:pointer}
 .mc-rows{padding:0 18px 8px}
 .mc-row{display:flex;justify-content:space-between;align-items:flex-start;gap:8px;height:60px;padding-top:8px;border-top:1px solid var(--line)}
 .mc-row.off{opacity:.4}
-.mc-l{font-size:17px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;min-width:0}
+.mc-l{display:flex;flex-direction:column;min-width:0;line-height:1.3}
+.mc-n{font-size:15px;color:var(--muted);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.mc-d{font-size:15px;font-weight:600;color:var(--text);white-space:nowrap}
 .mc-v{text-align:right;white-space:nowrap;flex:none}
 .mc-v b{display:block;font-size:20px;font-weight:700;line-height:1.2}
 .mc-v small{display:block;font-size:15px;color:var(--muted)}
@@ -306,7 +308,7 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
   .mc-sp{height:46px;padding:4px 14px 0;font-size:13px}
   .mc-rows{padding:0 14px 6px}
   .mc-row{height:46px;padding-top:6px}
-  .mc-l{font-size:14px}
+  .mc-n,.mc-d{font-size:13px}
   .mc-v b{font-size:16px}
   .mc-v small{font-size:12px}
   .mc-foot{padding:10px 14px;gap:10px}

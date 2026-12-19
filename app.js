@@ -226,8 +226,9 @@ function gridHTML(slots,nExtra,mode,group){
 // karta = jedno míchání (sloupec tiskopisu); všechny karty mají stejné řádky ve stejné výšce
 const FIX_KRATKE={voda:'voda',sul:'sůl',n25:'nástřik 25%',n30:'nástřik 30%',danine:'danine',olej:'olej'};
 function mRow(label,i,isVoda){
-  if(!i)return `<span class="mc-row off"><span class="mc-l">${esc(label)}</span><span class="mc-v"><b>–</b></span></span>`;
-  return `<span class="mc-row"><span class="mc-l" title="${esc(label)}">${esc(label)}</span><span class="mc-v"><b>${fmtNum(i.mnozstvi)} ${isVoda?'l':esc(i.unit)}</b>${i.datum&&!i.noDate?`<small>do ${fmtD(i.datum)}</small>`:''}</span></span>`;
+  if(!i)return `<span class="mc-row off"><span class="mc-l"><span class="mc-n">${esc(label)}</span></span><span class="mc-v"><b>–</b></span></span>`;
+  // vlevo název suroviny a pod ním její datum spotřeby (když je zadané), vpravo množství
+  return `<span class="mc-row"><span class="mc-l" title="${esc(label)}"><span class="mc-n">${esc(label)}</span>${i.datum&&!i.noDate?`<span class="mc-d">do ${fmtD(i.datum)}</span>`:''}</span><span class="mc-v"><b>${fmtNum(i.mnozstvi)} ${isVoda?'l':esc(i.unit)}</b></span></span>`;
 }
 function mcardHTML(b,info,idx,nExtra,group){
   const c=barva(b.masiroval);
