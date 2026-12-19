@@ -536,7 +536,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='19. 12. 2026 · appka verze 19';
+const NAVOD_STAV='19. 12. 2026 · appka verze 20';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -652,7 +652,8 @@ function viewNavod(){
   h+=sec('audit','12. Audit – co funguje a co zatím ne',`
     <h3>Ověřeno (19. 12. 2026 – na zkušebních datech a kontrolou v databázi)</h3>
     <ul class="nvok"><li>Přihlášení heslem do appky a odemčení Nastavení druhým heslem; práva hlídá databáze.</li>
-    <li>Zápis, úprava a smazání míchání; přepočet surovin, pevné dávky, oblíbená množství masa z receptury (Stripsy bez nich 100/150 kg); uložené míchání drží svá data.</li>
+    <li>Zápis, úprava a smazání míchání; přepočet surovin, pevné dávky; uložené míchání drží svá data.</li>
+    <li><b>Oblíbená množství masa</b> (přidáno 19. 12.): přidání a odebrání v receptuře, stejné množství dvakrát nejde, řazení od nejmenšího, uložení s recepturou. V novém míchání se po výběru receptury nabídnou jako tlačítka a suroviny se přepočtou (zkouška 60 / 80 / 220 kg: voda 17 l na 100 kg → 13,6 l při 80 kg, 37,4 l při 220 kg). Napsané jiné množství tlačítko odznačí. Stripsy bez vlastních množství nabízejí 100 a 150 kg. Ověřeno na počítači i v zobrazení tabletu.</li>
     <li>Tiskopis: nejnovější vlevo, jen použité suroviny, stejná výška řádků, Spotřeba masa na 3. řádku.</li>
     <li>Tisk A4 shodný s původní appkou (porovnáno při úpravách vzhledu).</li>
     <li>Suroviny: data, barvy, společné pořadí přetažením (myš i dotyk v napodobení tabletu).</li>
@@ -664,6 +665,7 @@ function viewNavod(){
     <ul class="nvpoz"><li>Seznam jmen Masíroval / Autor záznamu nejde v appce upravit (jen v databázi); „Jiné jméno…“ se do seznamu neuloží.</li>
     <li>Historie změn je jen v databázi a v noční záloze – appka ji zatím nezobrazuje.</li>
     <li>Suroviny ze seznamu nejde mazat.</li>
+    <li>Živé receptury zatím nemají žádná oblíbená množství masa – nastavují se v Nastavení u každé receptury. Číslo se zadává do malého okénka prohlížeče.</li>
     <li>Starší míchání zapsaná se „Sůl kuchyňská“ ukazují na tiskopisu nový název, ale v Excelu mají vlastní sloupec „Sůl kuchyňská“.</li>
     <li>Přejmenování receptury nemění název v už uložených mícháních (záměr) – v Historii se pak ve filtru nabízí oba názvy.</li>
     <li>Data ze staré appky (zařízení, kde se zapisovalo jen do prohlížeče) zatím nejsou převedená.</li>
