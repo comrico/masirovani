@@ -1,0 +1,32 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex, nofollow">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="theme-color" content="#1a3a2a">
+<title>Denní výkaz masírování</title>
+<link rel="stylesheet" href="lib/fonty.css?v=1">
+<link rel="stylesheet" href="styl.css?v=1">
+</head>
+<body>
+<div id="app">
+  <header><span>🥩</span><h1>Denní výkaz masírování</h1><span class="doc">Z-D-01-05</span><button class="odhlas" onclick="A.odhlasit()">Odhlásit</button></header>
+  <nav class="tabs">
+    <div class="tab active" data-tab="tiskopis" onclick="A.tab('tiskopis')">📋 Tiskopis</div>
+    <div class="tab" data-tab="historie" onclick="A.tab('historie')">🗓 Historie</div>
+    <div class="tab" data-tab="suroviny" onclick="A.tab('suroviny')">🧂 Suroviny</div>
+    <div class="tab" data-tab="nastaveni" onclick="A.tab('nastaveni')">🔒 Nastavení</div>
+  </nav>
+  <main id="view"><div class="empty">Načítám…</div></main>
+</div>
+<div id="overlay" class="overlay" style="display:none"></div>
+<div id="toast" class="toast"></div>
+<div id="print-root"></div>
+<script src="lib/supabase.js?v=2.120.1"></script>
+<script src="app.js?v=1"></script>
+<script src="lib/xlsx.full.min.js?v=1" defer></script>
+</body>
+</html>

@@ -1,0 +1,970 @@
+(function(){
+'use strict';
+
+/* ================= konstanty ================= */
+const SHEET=8;
+const DOC={druh:'Záznam (Z)',nazev:'denní výkaz masírování',cislo:'Z-D-01-05',od:'1.1.2010',vydani:'2',zmena:'1',zmeny:'31.7.2020'};
+const GROUPS={ostatni:'Ostatní výrobky',stripsy:'Stripsy'};
+let MASIROVAL=[],AUTORI=[];   // jména se načítají z databáze (nastaveni → lide)
+const minExtra=g=>g==='stripsy'?5:SHEET;
+const FIXED=[
+  {key:'voda',label:'voda v litrech'},
+  {key:'sul',label:'sůl kuchyňská'},
+  {key:'n25',label:'nástřik 25%'},
+  {key:'n30',label:'nástřik 30%'},
+  {key:'danine',label:'danine'},
+  {key:'olej',label:'rostlinný olej'}
+];
+const FIXMAP={'voda':'voda','sůl kuchyňská':'sul','nástřik 25%':'n25','nástřik 30%':'n30','danine':'danine','olej rostlinný':'olej','rostlinný olej':'olej','final 30%':'n30'};
+const HIDE_STRIPSY=['sul','n25','danine','olej'];
+
+/* ================= pomocné funkce ================= */
+const $=s=>document.querySelector(s);
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const clone=o=>JSON.parse(JSON.stringify(o));
+const pad=n=>String(n).padStart(2,'0');
+const dstr=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
+const todayStr=()=>dstr(new Date());
+const parseD=s=>{const p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]);};
+const addDays=(s,n)=>{const d=parseD(s);d.setDate(d.getDate()+n);return dstr(d);};
+const fmtD=s=>{if(!s)return '';const p=s.split('-');return p[2]+'.'+p[1]+'.'+p[0];};
+const dayName=s=>parseD(s).toLocaleDateString('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
+const fmtNum=n=>n==null||n===''||isNaN(n)?'—':String(Math.round(Number(n)*100)/100).replace('.',',');
+const fmtIn=n=>n==null?'':String(n).replace('.',',');
+const parseNum=v=>{const s=String(v==null?'':v).replace(/\s/g,'').replace(',','.');if(s==='')return NaN;const n=Number(s);return isFinite(n)?n:NaN;};
+const plural=n=>'míchání';
+const normName=s=>String(s).toLowerCase().replace(/\s+/g,' ').trim();
+const newId=()=>Date.now()*1000+Math.floor(Math.random()*1000);
+const viewCols=()=>{const w=window.innerWidth;return w>=1300?8:(w>=640?4:2);};
+
+let tt=null;
+function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3400);}
+
+const LS={
+  get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},
+  set(k,v){try{localStorage.setItem(k,JSON.stringify(v));return true;}catch(e){toast('⚠ Nepodařilo se uložit do paměti prohlížeče');return false;}}
+};
+
+/* ================= data (online – Supabase) ================= */
+// Veřejná adresa a veřejný klíč projektu – nic tajného, data chrání hesla a pravidla v databázi.
+const SB_URL='https://nphupnxuhiebfozepnyx.supabase.co';
+const SB_KEY='sb_publishable_p1u9C9bkft7SoqlmmuEKpQ_-TZoT2sH';
+const EMAIL={appka:'appka@masirovani.comrico.cz',nastaveni:'nastaveni@masirovani.comrico.cz'};
+const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-appka',persistSession:true,autoRefreshToken:true}});
+const sbA=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-nastaveni',persistSession:false,autoRefreshToken:true}});
+
+function ingsFor(rec,vyr){return rec.ingByVyr?(rec.ingByVyr[vyr]||[]):rec.ingredience;}
+let RECS=[],FAV=[],SDAT={},BATCHES=[];
+let READY=false,CEKA=false,ZIVE=false;
+const NAME_FIX={'30%':'Nástřik 30%','Final 30%':'Nástřik 30%','Nástřík 30%':'Nástřik 30%'};
+
+const rowToBatch=r=>({id:Number(r.id),datum:r.datum,skupina:r.skupina,receptura:r.receptura,vyrobek:r.vyrobek,kg:Number(r.kg),
+  spotreby:r.spotreby||[],masiroval:r.masiroval||'',autor:r.autor||'',poznamka:r.poznamka||'',nesolena:!!r.nesolena,ingredience:r.ingredience||[]});
+const batchToRow=b=>({id:b.id,datum:b.datum,skupina:b.skupina,receptura:b.receptura,vyrobek:b.vyrobek,kg:b.kg,
+  spotreby:b.spotreby||[],masiroval:b.masiroval||'',autor:b.autor||'',poznamka:b.poznamka||'',nesolena:!!b.nesolena,ingredience:b.ingredience||[]});
+
+async function nactiVse(){
+  const all=[];
+  for(let from=0;;from+=1000){
+    const r=await sb.from('michani').select('*').eq('smazano',false).order('id').range(from,from+999);
+    if(r.error)throw r.error;
+    all.push.apply(all,r.data);
+    if(r.data.length<1000)break;
+  }
+  BATCHES=all.map(rowToBatch);
+  const n=await sb.from('nastaveni').select('klic,data');if(n.error)throw n.error;
+  const m={};n.data.forEach(r=>{m[r.klic]=r.data;});
+  RECS=Array.isArray(m.receptury)?m.receptury:[];
+  FAV=Array.isArray(m.oblibene)?m.oblibene:[];
+  const lide=m.lide||{};MASIROVAL=lide.masiroval||[];AUTORI=lide.autori||[];
+  const s=await sb.from('suroviny_datumy').select('nazev,datum');if(s.error)throw s.error;
+  SDAT={};s.data.forEach(r=>{if(r.datum)SDAT[r.nazev]=r.datum;});
+}
+function chyba(e){
+  console.error(e);
+  const m=String((e&&(e.message||e.msg))||e);
+  if(/Failed to fetch|NetworkError|network|Load failed/i.test(m))return 'Chybí připojení k internetu. Nic se neuložilo – zkontroluj Wi-Fi a zkus to znovu.';
+  if(/JWT|jwt|not authenticated|permission denied|row-level security/i.test(m))return 'Přihlášení vypršelo nebo chybí oprávnění. Nic se neuložilo – přihlas se znovu.';
+  return 'Nepodařilo se uložit: '+m;
+}
+async function ulozMichani(b){const r=await sb.from('michani').upsert(batchToRow(b));if(r.error)throw r.error;}
+async function smazMichani(id){const r=await sb.from('michani').update({smazano:true}).eq('id',id);if(r.error)throw r.error;}
+async function ulozSuroviny(names){
+  if(!names.length)return;
+  const r=await sb.from('suroviny_datumy').upsert(names.map(n=>({nazev:n,datum:SDAT[n]||null})));if(r.error)throw r.error;
+}
+async function ulozNastaveni(klic,data){const r=await sbA.from('nastaveni').upsert({klic:klic,data:data});if(r.error)throw r.error;}
+const saveRecs=()=>ulozNastaveni('receptury',RECS);
+const saveFav=()=>ulozNastaveni('oblibene',FAV);
+
+// živé obnovování: co zapíše tablet, hned uvidí počítač (a naopak)
+function prekresli(){if($('#overlay').style.display!=='none'){CEKA=true;return;}render();}
+function zive(){
+  if(ZIVE)return;ZIVE=true;
+  sb.channel('zmeny')
+    .on('postgres_changes',{event:'*',schema:'public',table:'michani'},p=>{
+      const r=p.new;if(!r||r.id==null)return;
+      const id=Number(r.id),i=BATCHES.findIndex(b=>b.id===id);
+      if(r.smazano){if(i>=0)BATCHES.splice(i,1);}else{const b=rowToBatch(r);if(i>=0)BATCHES[i]=b;else BATCHES.push(b);}
+      prekresli();
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'suroviny_datumy'},p=>{
+      const r=p.new;if(!r||!r.nazev)return;
+      if(r.datum)SDAT[r.nazev]=r.datum;else delete SDAT[r.nazev];
+      prekresli();
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'nastaveni'},p=>{
+      const r=p.new;if(!r)return;
+      if(r.klic==='receptury')RECS=r.data;else if(r.klic==='oblibene')FAV=r.data;
+      else if(r.klic==='lide'){MASIROVAL=r.data.masiroval||[];AUTORI=r.data.autori||[];}
+      prekresli();
+    })
+    .subscribe();
+}
+const dayBatches=(day,g)=>BATCHES.filter(b=>b.datum===day&&b.skupina===g).sort((a,b)=>a.id-b.id);
+function splitBatch(b){
+  const fixed={},extras=[];
+  (b.ingredience||[]).forEach(i=>{
+    const k=FIXMAP[normName(i.name)];
+    if(k&&b.skupina==='stripsy'&&HIDE_STRIPSY.indexOf(k)>=0){extras.push(i);return;}
+    if(k&&!fixed[k])fixed[k]=i;else extras.push(i);
+  });
+  return {fixed:fixed,extras:extras};
+}
+function r2(x){const n=Math.round(x*1e6)/1e6;return Math.ceil(n*100-0.5-1e-9)/100;}  // 2 des. místa, polovina dolů (0,195 → 0,19)
+function calcQty(ing,kg){
+  const f=ing.fix&&ing.fix[String(kg)];
+  if(f!==undefined&&f!==null&&f!=='')return Number(f);
+  return r2(ing.per100*kg/100);
+}
+
+/* ================= stav ================= */
+const S={tab:'tiskopis',day:todayStr(),group:'ostatni',start:0,hist:{rec:'',off:0,sel:'',day:''}};
+let ED=null,RE=null;
+
+/* ================= tiskopis ================= */
+function ingCell(i,withUnit,showName){
+  return (showName?`<div class="nm">${esc(i.name)}</div>`:'')+
+    `<div class="q">${fmtNum(i.mnozstvi)}${withUnit?' '+esc(i.unit):''}</div>`+
+    (i.datum&&!i.noDate?`<div class="dt">${fmtD(i.datum)}</div>`:'');
+}
+function gridHTML(slots,nExtra,mode,group){
+  const scr=mode==='screen';
+  const td=(s,inner)=>{
+    const c=[scr&&s.kind!=='empty'?'b':'',s.kind==='free'?'free':''].filter(Boolean).join(' ');
+    return `<td${c?` class="${c}"`:''}${scr&&s.kind!=='empty'?` data-i="${s.i}"`:''}>${inner}</td>`;
+  };
+  const row=(cls,label,fn)=>`<tr class="${cls}"><th class="lbl">${label}</th>${slots.map(s=>td(s,fn(s))).join('')}</tr>`;
+  let h='';
+  if(scr)h+=`<tr class="r-num"><th class="lbl"></th>${slots.map(s=>`<th class="num">${s.kind==='batch'?'míchání '+(s.i+1):(s.kind==='free'?'volný sloupec':'&nbsp;')}</th>`).join('')}</tr>`;
+  h+=row('r-vyr','výrobek',s=>s.kind==='batch'
+    ?`<div class="vn">${esc(s.b.vyrobek)}</div>`+(s.b.poznamka?`<div class="nm">${esc(s.b.poznamka)}</div>`:'')
+    :(s.kind==='free'&&scr?'<div class="freebtn">＋ Přidat míchání</div>':''));
+  h+=row('r-spo','datum spotřeby',s=>s.kind==='batch'?(s.b.spotreby||[]).map(d=>`<div class="sp">${fmtD(d)}</div>`).join(''):'');
+  h+=row('r-fix','množství masa v kg',s=>s.kind==='batch'?`<div class="q">${fmtNum(s.b.kg)}</div>`:'');
+  FIXED.filter(f=>!(group==='stripsy'&&HIDE_STRIPSY.indexOf(f.key)>=0)).forEach(f=>{
+    h+=row('r-fix',f.label,s=>{if(s.kind!=='batch')return '';const i=s.info.fixed[f.key];return i?ingCell(i,f.key!=='voda',false):'';});
+  });
+  for(let r=0;r<nExtra;r++){
+    h+=row('r-ext','',s=>{if(s.kind!=='batch')return '';const i=s.info.extras[r];return i?ingCell(i,true,true):'';});
+  }
+  h+=row('r-pod','podpis:',s=>s.kind==='batch'?`<div class="sg">${esc(s.b.masiroval)}</div>`+(s.b.autor?`<div class="nm">zapsal: ${esc(s.b.autor)}</div>`:''):'');
+  return h;
+}
+
+function viewTisk(){
+  const cols=viewCols();
+  const list=dayBatches(S.day,S.group);
+  const sheets=Math.max(1,Math.ceil((list.length+1)/SHEET));
+  const total=sheets*SHEET;
+  S.start=Math.floor(Math.max(0,Math.min(S.start,total-cols))/cols)*cols;
+  const infos=list.map(splitBatch);
+  const nExtra=Math.max.apply(null,[minExtra(S.group)].concat(infos.map(x=>x.extras.length)));
+  const slots=[];
+  for(let i=S.start;i<S.start+cols;i++){
+    slots.push(i<list.length?{kind:'batch',i:i,b:list[i],info:infos[i]}:(i===list.length?{kind:'free',i:i}:{kind:'empty',i:i}));
+  }
+  const isToday=S.day===todayStr();
+  const kgSum=list.reduce((s,b)=>s+(+b.kg||0),0);
+  let h=`<div class="daybar">
+    <button class="btn" onclick="A.day(-1)" aria-label="Předchozí den">◀</button>
+    <input type="date" value="${S.day}" onchange="A.setDay(this.value)">
+    <button class="btn" onclick="A.day(1)" aria-label="Další den">▶</button>
+    ${isToday?'':'<button class="btn alt" onclick="A.today()">Dnes</button>'}
+    <div class="dayname">${esc(dayName(S.day))}${isToday?' <span class="pill">dnes</span>':''}</div>
+    <button class="btn alt" style="margin-left:auto" onclick="A.print()">🖨 Tisk</button>
+  </div>`;
+  h+='<div class="groups">'+Object.keys(GROUPS).map(g=>{
+    const l=dayBatches(S.day,g),kg=l.reduce((s,b)=>s+(+b.kg||0),0);
+    return `<div class="gtile${g===S.group?' active':''}" onclick="A.group('${g}')"><div class="gname">${GROUPS[g]}</div><div class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg</div></div>`;
+  }).join('')+'</div>';
+  h+=`<div class="pager">
+    <button class="btn" onclick="A.pg(-1)"${S.start<=0?' disabled':''}>◀ zpět</button>
+    <div class="info">List ${Math.floor(S.start/SHEET)+1} / ${sheets} · míchání ${S.start+1}–${S.start+cols}</div>
+    <button class="btn" onclick="A.pg(1)"${S.start+cols>=total?' disabled':''}>další ▶</button>
+  </div>`;
+  h+=`<div class="sheetwrap"><table class="tisk"><colgroup><col style="width:150px">${slots.map(()=>'<col>').join('')}</colgroup>${gridHTML(slots,nExtra,'screen',S.group)}</table></div>`;
+  h+=`<div class="tot">${GROUPS[S.group]} celkem: ${list.length} ${plural(list.length)}, ${fmtNum(kgSum)} kg. Klepnutím do sloupce míchání upravíš, klepnutím na „＋ Přidat míchání“ přidáš nové.</div>`;
+  return h;
+}
+
+/* ================= tisk ================= */
+function printSheet(g,si,sheets,list){
+  const part=list.slice(si*SHEET,si*SHEET+SHEET);
+  const slots=[];
+  for(let k=0;k<SHEET;k++){
+    const b=part[k];
+    slots.push(b?{kind:'batch',i:si*SHEET+k,b:b,info:splitBatch(b)}:{kind:'empty',i:si*SHEET+k});
+  }
+  const nExtra=Math.max.apply(null,[minExtra(g)].concat(slots.map(s=>s.info?s.info.extras.length:0)));
+  return `<section class="psheet">
+    <table class="phead"><tr>
+      <td><span>druh dokumentu:</span><b>${DOC.druh}</b></td>
+      <td class="c"><span>název dokumentu:</span><b>${DOC.nazev}</b></td>
+      <td class="r"><span>číslo dokumentu:</span><b>${DOC.cislo}</b></td></tr></table>
+    <div class="ptitle"><b>Denní výkaz masírování</b><span>Datum: <b style="font-size:11pt">${fmtD(S.day)}</b></span><span>${GROUPS[g]}${sheets>1?' · list '+(si+1)+' / '+sheets:''}</span></div>
+    <table class="pt"><colgroup><col style="width:34mm">${slots.map(()=>'<col>').join('')}</colgroup>${gridHTML(slots,nExtra,'print',g)}</table>
+    <div class="pfoot"><span>Účinnost od: <b>${DOC.od}</b></span><span>Vydání číslo: <b>${DOC.vydani}</b></span><span>Změna číslo: <b>${DOC.zmena}</b></span><span>účinnost změny: <b>${DOC.zmeny}</b></span></div>
+  </section>`;
+}
+function renderPrint(){
+  const gs=Object.keys(GROUPS).filter(g=>dayBatches(S.day,g).length);
+  const use=gs.length?gs:[S.group];
+  let h='';
+  use.forEach(g=>{
+    const list=dayBatches(S.day,g);
+    const sheets=Math.max(1,Math.ceil(list.length/SHEET));
+    for(let si=0;si<sheets;si++)h+=printSheet(g,si,sheets,list);
+  });
+  $('#print-root').innerHTML=h;
+}
+
+/* ================= historie ================= */
+const DOW=['Ne','Po','Út','St','Čt','Pá','So'];
+function mondayOf(str){const d=parseD(str);return addDays(str,-((d.getDay()+6)%7));}
+function isoWeek(mon){const th=parseD(addDays(mon,3)),y0=new Date(th.getFullYear(),0,1);return Math.floor(Math.round((th-y0)/864e5)/7)+1;}
+const dShort=d=>{const x=parseD(d);return DOW[x.getDay()]+' '+x.getDate()+'.'+(x.getMonth()+1)+'.';};
+function viewHist(){
+  const f=S.hist,cur=mondayOf(todayStr());
+  if(!f.sel)f.sel=cur;
+  const recNames=Array.from(new Set(BATCHES.map(b=>b.receptura).concat(RECS.map(r=>r.name)))).sort((a,b)=>a.localeCompare(b,'cs'));
+  const data=f.rec?BATCHES.filter(b=>b.receptura===f.rec):BATCHES;
+  const inWeek=mon=>data.filter(b=>b.datum>=mon&&b.datum<=addDays(mon,6));
+  let h=`<div class="card"><div class="filters">
+    <div><label>Receptura</label><select onchange="A.hf(this.value)"><option value="">Všechny receptury</option>${recNames.map(n=>`<option value="${esc(n)}"${f.rec===n?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
+    <div class="row"><button class="btn gray" onclick="A.hreset()">✖ Zrušit filtr</button><button class="btn alt" onclick="A.export()">📥 Excel</button></div>
+  </div></div>`;
+  h+=`<div class="pager"><button class="btn" onclick="A.hoff(1)" aria-label="Starší týdny">◀ starší</button><div class="info">Týdny</div><button class="btn" onclick="A.hoff(-1)"${f.off<=0?' disabled':''} aria-label="Novější týdny">novější ▶</button></div><div class="weeks">`;
+  for(let k=0;k<3;k++){
+    const n=f.off+k,mon=addDays(cur,-7*n),l=inWeek(mon),kg=l.reduce((s,b)=>s+(+b.kg||0),0);
+    const title=n===0?'Tento týden':(n===1?'Minulý týden':'Týden '+isoWeek(mon));
+    const sun=addDays(mon,6);
+    h+=`<div class="wtile${f.sel===mon?' active':''}" onclick="A.hwk('${mon}')"><div class="gname">${title}</div><div class="gmeta">týden ${isoWeek(mon)} · ${fmtD(mon).slice(0,-5)} – ${fmtD(sun).slice(0,-5)}</div><div class="gmeta"><b>${l.length}</b> míchání · ${fmtNum(kg)} kg</div></div>`;
+  }
+  h+='</div>';
+  const wk=inWeek(f.sel);
+  const days=Array.from(new Set(wk.map(b=>b.datum))).sort();
+  if(!days.length)return h+`<div class="empty">📭 V tomto týdnu zatím nic není</div>`;
+  if(days.indexOf(f.day)<0)f.day=days[days.length-1];
+  h+='<div class="weeks days">'+days.map(d=>{
+    const l=wk.filter(b=>b.datum===d),kg=l.reduce((s,b)=>s+(+b.kg||0),0);
+    return `<div class="wtile${f.day===d?' active':''}" onclick="A.hday('${d}')"><div class="gname">${dShort(d)}</div><div class="gmeta">${l.length} míchání · ${fmtNum(kg)} kg</div></div>`;
+  }).join('')+'</div>';
+  const l=wk.filter(b=>b.datum===f.day).sort((a,b)=>a.id-b.id);
+  const kg=l.reduce((s,b)=>s+(+b.kg||0),0);
+  h+=`<div class="dayhead"><span>${esc(dayName(f.day))}</span><span class="sum">${l.length} míchání · ${fmtNum(kg)} kg</span><button class="btn alt" onclick="A.openDay('${f.day}')">Otevřít tiskopis</button></div><div class="cgrid">`;
+  l.forEach(b=>{
+    const ing=(b.ingredience||[]).map(i=>`${esc(i.name)} ${fmtNum(i.mnozstvi)} ${esc(i.unit)}${i.datum&&!i.noDate?' (do '+fmtD(i.datum)+')':''}`).join(' · ');
+    h+=`<div class="bcard" onclick="A.edit(${b.id})">
+      <div class="bt"><b>${esc(b.vyrobek)}</b><span class="kg">${fmtNum(b.kg)} kg</span></div>
+      <div class="bm"><span class="badge">${esc(GROUPS[b.skupina]||'')}</span>${esc(b.receptura)}</div>
+      <div class="bm">Spotřeba: ${(b.spotreby||[]).map(fmtD).join(', ')||'—'} · Masíroval: ${esc(b.masiroval)}${b.autor?' · Zapsal: '+esc(b.autor):''}</div>
+      ${b.poznamka?`<div class="bm"><i>${esc(b.poznamka)}</i></div>`:''}
+      <div class="bi">${ing||'<i>bez surovin</i>'}</div></div>`;
+  });
+  return h+'</div>';
+}
+
+/* ================= suroviny ================= */
+let SURL=[];
+function viewSur(){
+  const info={};   // název -> {withDate:bool}
+  RECS.forEach(q=>{
+    const lists=q.ingByVyr?Object.keys(q.ingByVyr).map(k=>q.ingByVyr[k]):[q.ingredience];
+    lists.forEach(l=>l.forEach(i=>{const o=info[i.name]||(info[i.name]={dated:false});if(!i.noDate)o.dated=true;}));
+  });
+  Object.keys(SDAT).forEach(n=>{if(!info[n])info[n]={dated:true};});
+  const last={};
+  BATCHES.slice().sort((a,b)=>a.datum<b.datum?-1:1).forEach(b=>(b.ingredience||[]).forEach(i=>{if(i.datum&&!i.noDate)last[i.name]={d:b.datum,r:b.receptura};}));
+  SURL=Object.keys(info).filter(n=>info[n].dated).map(n=>({n:n,d:SDAT[n]||'',l:last[n]}));
+  SURL.sort((a,b)=>a.d&&b.d?(a.d<b.d?-1:(a.d>b.d?1:a.n.localeCompare(b.n,'cs'))):(a.d?-1:(b.d?1:a.n.localeCompare(b.n,'cs'))));
+  const t=todayStr(),soon=addDays(t,7);
+  let h=`<div class="card"><h2>Datum spotřeby surovin</h2><p class="hint">Datum, které se předvyplní při dalším míchání. Když přijde nová dodávka, přepiš ho tady. Seřazeno od nejbližšího data. <span style="color:var(--danger);font-weight:bold">Červeně</span> je po datu spotřeby, <span style="color:#b36b00;font-weight:bold">oranžově</span> zbývá do 7 dnů.</p>`;
+  if(!SURL.length)return h+'<div class="empty">Zatím nejsou žádné suroviny.</div></div>';
+  h+='<div class="surgrid">';
+  SURL.forEach((x,i)=>{
+    const st=!x.d?'':(x.d<t?'exp':(x.d<=soon?'soon':''));
+    const rest=x.d?Math.round((parseD(x.d)-parseD(t))/864e5):null;
+    const dn=n=>n===1?'den':(n>=2&&n<=4?'dny':'dní');
+    const note=!x.d?'datum není zadané':(rest<0?'po datu spotřeby o '+(-rest)+' '+dn(-rest):(rest===0?'dnes končí':'zbývá '+rest+' '+dn(rest)));
+    h+=`<div class="surrow ${st}"><div class="surn"><b>${esc(x.n)}</b><small>${note}${x.l?' · naposledy '+fmtD(x.l.d)+' ('+esc(x.l.r)+')':''}</small></div>
+      <input type="date" value="${esc(x.d)}" onchange="A.surDate(${i},this.value)"><button class="mini" onclick="A.surDate(${i},'')" aria-label="Smazat datum">✕</button></div>`;
+  });
+  return h+'</div></div>';
+}
+
+/* ================= nastavení ================= */
+function recTile(r,i){
+  const fav=FAV.indexOf(r.name)>=0;
+  const fk=r.fixKgs&&r.fixKgs.length?` · pevně ${r.fixKgs.join('/')} kg`:'';
+  return `<div class="rt"><button class="star${fav?' on':''}" onclick="A.fav(${i})" aria-label="Oblíbená">${fav?'⭐':'☆'}</button>
+    <div class="rn" onclick="A.recEdit(${i})"><b>${esc(r.name)}</b><small>${r.ingByVyr?'vlastní suroviny u každého výrobku':r.ingredience.length+' surovin'} · ${r.vyrobky.length} výrobků${fk}</small></div></div>`;
+}
+function viewNast(){
+  let h=`<div class="card"><h2>Receptury</h2>
+    <p class="hint">Klepnutím na ☆ označíš oblíbenou recepturu (v seznamu bude nahoře). Klepnutím na název recepturu upravíš.</p>
+    <button class="btn" onclick="A.recNew()">＋ Přidat recepturu</button>`;
+  Object.keys(GROUPS).forEach(g=>{
+    const l=RECS.map((r,i)=>({r:r,i:i})).filter(x=>x.r.skupina===g);
+    h+=`<h3>${GROUPS[g]}</h3><div class="rgrid">${l.map(x=>recTile(x.r,x.i)).join('')||'<div class="hint">zatím žádné</div>'}</div>`;
+  });
+  h+=`</div><div class="card"><h2>Záloha receptur</h2>
+    <p class="hint">Uloží všechny receptury (suroviny, množství, výrobky, poznámky a oblíbené) do souboru. Soubor můžeš poslat k úpravě nebo ho načíst na jiném zařízení. Načtení receptur je chráněné heslem a přepíše stávající receptury.</p>
+    <div class="row"><button class="btn alt" onclick="A.recExport()">💾 Uložit receptury do souboru</button><button class="btn" onclick="A.recImport()">📂 Načíst receptury ze souboru</button></div>
+    <input type="file" id="rec-file" accept=".json,application/json" style="display:none" onchange="A.recImportFile(this)"></div>
+    <div class="card"><h2>Data</h2>
+    <p class="hint">Záznamy jsou uložené online (${BATCHES.length} míchání) a každou noc se samy zálohují. Smazané míchání zmizí z výkazu, ale v historii změn zůstane. Excel obsahuje všechny záznamy včetně surovin a jejich dat spotřeby.</p>
+    <div class="row"><button class="btn alt" onclick="A.export()">📥 Export do Excelu</button></div></div>
+    <div class="card"><h2>Hesla</h2>
+    <p class="hint"><b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Po změně hesla do appky se ostatní zařízení zeptají na nové heslo nejpozději zítra ráno.</p>
+    <div class="row"><button class="btn gray" onclick="A.pwChange('appka')">🔒 Změnit heslo do appky</button><button class="btn gray" onclick="A.pwChange('nastaveni')">🔒 Změnit heslo do Nastavení</button></div></div>
+    <div class="card"><h2>Převod dat ze staré appky</h2>
+    <p class="hint">Načte soubor <i>masirovani_stara_data_….json</i> ze zařízení, kde se dřív zapisovalo jen do prohlížeče: míchání, data surovin, receptury i oblíbené. Míchání, která už online jsou, se nezdvojí.</p>
+    <div class="row"><button class="btn" onclick="A.oldImport()">📂 Načíst data ze staré appky</button></div>
+    <input type="file" id="old-file" accept=".json,application/json" style="display:none" onchange="A.oldImportFile(this)"></div>`;
+  return h;
+}
+function pwHTML(ktere){
+  const n=ktere==='appka'?'heslo do appky':'heslo do Nastavení';
+  return `<div class="panel" style="max-width:480px;margin-top:80px"><div class="ph"><h2>🔒 Změnit ${n}</h2><button class="x" onclick="A.edClose()">✕</button></div><div class="body">
+  <div id="pw-err" class="err" style="display:none"></div>
+  <p class="hint">Aspoň 4 znaky. Heslo do appky a do Nastavení musí být rozdílné.</p>
+  <label>Nové ${n}</label>${pwInput('pw-1','new-password',"A.pwSave('"+ktere+"')")}
+  <label>Nové ${n} znovu</label>${pwInput('pw-2','new-password',"A.pwSave('"+ktere+"')")}
+  </div><div class="foot"><button class="btn" id="pw-btn" onclick="A.pwSave('${ktere}')">Uložit heslo</button><span class="sp2"></span><button class="btn gray" onclick="A.edClose()">Zrušit</button></div></div>`;
+}
+
+/* ================= vykreslení ================= */
+function render(){
+  if(!READY)return;
+  const y=window.scrollY;
+  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===S.tab));
+  $('#view').innerHTML=S.tab==='tiskopis'?viewTisk():(S.tab==='historie'?viewHist():(S.tab==='suroviny'?viewSur():viewNast()));
+  renderPrint();
+  window.scrollTo(0,y);
+}
+$('#view').addEventListener('click',function(e){
+  if(S.tab!=='tiskopis')return;
+  const td=e.target.closest('td[data-i]');
+  if(!td)return;
+  const idx=+td.dataset.i,list=dayBatches(S.day,S.group);
+  if(idx<list.length)openEditor(list[idx].id);else if(idx===list.length)openEditor(null);
+});
+
+/* ================= přihlášení: heslo do appky (každý den) + heslo do Nastavení ================= */
+const DEN_KEY='mas_den_prihlaseni';
+let unlockUntil=0,authCb=null;
+const pwInput=(id,ac,enter)=>`<input type="password" id="${id}" autocomplete="${ac}" style="width:100%;font-size:22px;min-height:52px;padding:10px 14px;border:2px solid var(--border);border-radius:8px;margin-bottom:12px" onkeydown="if(event.key==='Enter')${enter}">`;
+
+function ukazLogin(prvni,msg){
+  READY=false;
+  let o=document.getElementById('login');
+  if(!o){o=document.createElement('div');o.id='login';o.className='overlay';o.style.zIndex=90;o.style.background='var(--bg)';document.body.appendChild(o);}
+  o.style.display='flex';
+  o.innerHTML=prvni
+    ?`<div class="panel" style="max-width:520px;margin-top:40px"><div class="ph"><h2>🔒 První spuštění – nastav hesla</h2></div><div class="body">
+      <div id="login-err" class="err" style="display:none"></div>
+      <p class="hint">Appka je online a chrání ji dvě hesla. <b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Musí být rozdílná, aspoň 4 znaky. Tohle okno se ukáže jen jednou.</p>
+      <label>Heslo do appky</label>${pwInput('pw-a1','new-password','A.setupOk()')}
+      <label>Heslo do appky znovu</label>${pwInput('pw-a2','new-password','A.setupOk()')}
+      <label style="margin-top:6px">Heslo do Nastavení</label>${pwInput('pw-n1','new-password','A.setupOk()')}
+      <label>Heslo do Nastavení znovu</label>${pwInput('pw-n2','new-password','A.setupOk()')}
+      </div><div class="foot"><button class="btn" id="login-btn" onclick="A.setupOk()">Uložit hesla a vstoupit</button></div></div>`
+    :`<div class="panel" style="max-width:480px;margin-top:80px"><div class="ph"><h2>🥩 Denní výkaz masírování</h2></div><div class="body">
+      <div id="login-err" class="err" style="display:none">${esc(msg||'')}</div>
+      <p class="hint">Zadej heslo do appky. Přihlášení platí do půlnoci, zítra ráno se appka zeptá znovu.</p>
+      <label>Heslo</label>${pwInput('pw-login','current-password','A.loginOk()')}
+      </div><div class="foot"><button class="btn" id="login-btn" onclick="A.loginOk()">Vstoupit</button></div></div>`;
+  if(msg)document.getElementById('login-err').style.display='block';
+  setTimeout(()=>{const e=o.querySelector('input');if(e)e.focus();},50);
+}
+function skryjLogin(){const o=document.getElementById('login');if(o){o.style.display='none';o.innerHTML='';}}
+const loginBusy=on=>{const b=document.getElementById('login-btn');if(b){b.disabled=on;b.textContent=on?'Chvilku…':b.textContent;}};
+
+async function start(){
+  const ses=(await sb.auth.getSession()).data.session;
+  if(!ses||LS.get(DEN_KEY,'')!==todayStr()){
+    if(ses)await sb.auth.signOut();
+    let prvni=false;
+    try{const r=await sb.rpc('hesla_nastavena');prvni=r.data===false;}catch(e){}
+    ukazLogin(prvni);return;
+  }
+  $('#view').innerHTML='<div class="empty">Načítám data…</div>';
+  try{await nactiVse();}
+  catch(e){
+    const m=chyba(e);
+    if(/Přihlášení/.test(m)){await sb.auth.signOut();ukazLogin(false,'Přihlášení vypršelo, zadej heslo znovu.');return;}
+    $('#view').innerHTML=`<div class="card"><div class="err">${esc(m.replace('Nic se neuložilo','Data se nenačetla'))}</div><button class="btn" onclick="A.znovu()">Zkusit znovu</button></div>`;
+    return;
+  }
+  skryjLogin();READY=true;
+  const a=dayBatches(S.day,'stripsy').length,b=dayBatches(S.day,'ostatni').length;if(a&&!b)S.group='stripsy';
+  render();zive();
+}
+async function odhlasit(msg){
+  READY=false;unlockUntil=0;LS.set(DEN_KEY,'');
+  closeOverlay();authClose();
+  try{await sbA.auth.signOut();}catch(e){}
+  try{await sb.auth.signOut();}catch(e){}
+  ukazLogin(false,msg);
+}
+// každou minutu: o půlnoci odhlásit (ne uprostřed rozepsaného míchání), po 10 minutách zamknout Nastavení
+function hlidani(){
+  const volno=$('#overlay').style.display==='none';
+  if(READY&&volno&&LS.get(DEN_KEY,'')!==todayStr()){odhlasit('Nový den – zadej heslo do appky.');return;}
+  if(unlockUntil&&Date.now()>unlockUntil&&volno){
+    unlockUntil=0;sbA.auth.signOut();
+    if(S.tab==='nastaveni'){S.tab='tiskopis';render();toast('🔒 Nastavení se po 10 minutách zamklo.');}
+  }
+}
+setInterval(hlidani,60000);
+document.addEventListener('visibilitychange',async()=>{
+  if(document.visibilityState!=='visible')return;
+  hlidani();
+  if(READY&&$('#overlay').style.display==='none'){try{await nactiVse();render();}catch(e){}}   // dohnat změny po uspání tabletu
+});
+
+function needAuth(cb){
+  if(Date.now()<unlockUntil){unlockUntil=Date.now()+600000;cb();return;}
+  authCb=cb;
+  let o=document.getElementById('auth');
+  if(!o){o=document.createElement('div');o.id='auth';o.className='overlay';o.style.zIndex=70;document.body.appendChild(o);}
+  o.style.display='flex';
+  o.innerHTML=`<div class="panel" style="max-width:480px;margin-top:80px"><div class="ph"><h2>🔒 Heslo do Nastavení</h2><button class="x" onclick="A.authClose()">✕</button></div><div class="body">
+  <div id="auth-err" class="err" style="display:none"></div>
+  <p class="hint">Nastavení a úpravy receptur jsou chráněné druhým heslem. Po zadání zůstane odemčeno 10 minut.</p>
+  <label>Heslo do Nastavení</label>${pwInput('auth-1','current-password','A.authOk()')}
+  </div><div class="foot"><button class="btn" id="auth-btn" onclick="A.authOk()">Odemknout</button><span class="sp2"></span><button class="btn gray" onclick="A.authClose()">Zrušit</button></div></div>`;
+  setTimeout(()=>{const e=document.getElementById('auth-1');if(e)e.focus();},50);
+}
+function authClose(){const o=document.getElementById('auth');if(o){o.style.display='none';o.innerHTML='';}authCb=null;}
+/* ================= okna ================= */
+function showOverlay(html){const o=$('#overlay');o.innerHTML=html;o.style.display='flex';o.scrollTop=0;document.body.style.overflow='hidden';}
+function closeOverlay(){const o=$('#overlay');o.style.display='none';o.innerHTML='';document.body.style.overflow='';ED=null;RE=null;if(CEKA){CEKA=false;render();}}
+const busy=(sel,on)=>{const b=document.querySelector(sel);if(b)b.disabled=on;};
+function showErr(id,msg){const e=document.getElementById(id);if(!e)return;e.textContent=msg;e.style.display='block';e.scrollIntoView({block:'center'});}
+
+/* ---------- editor várky ---------- */
+function lastBatch(){return BATCHES.slice().sort((a,b)=>a.id-b.id).pop()||null;}
+function lastOfRecipe(name){return BATCHES.filter(b=>b.receptura===name).sort((a,b)=>b.id-a.id)[0]||null;}
+function openEditor(id){
+  const b=id?BATCHES.find(x=>x.id===id):null;
+  const last=lastBatch();
+  if(b){
+    ED={id:b.id,skupina:b.skupina,nesolena:!!b.nesolena,datum:b.datum,receptura:b.receptura,vyrobek:b.vyrobek,kg:fmtIn(b.kg),spotreby:(b.spotreby&&b.spotreby.length)?b.spotreby.slice():[''],autoSp:false,
+        masiroval:b.masiroval||'',autor:b.autor||'',poznamka:b.poznamka||'',ing:clone(b.ingredience||[])};
+  }else{
+    ED={id:null,skupina:S.group,nesolena:false,datum:S.day,receptura:'',vyrobek:'',kg:'',spotreby:[''],autoSp:false,masiroval:last?last.masiroval:'',autor:last?last.autor:'',poznamka:'',ing:[]};
+  }
+  showOverlay(editorHTML());
+}
+function recOptions(sel){
+  const RECS_=RECS.filter(r=>r.skupina===ED.skupina||r.name===sel);
+  const opt=r=>`<option value="${esc(r.name)}"${r.name===sel?' selected':''}>${esc(r.name)}</option>`;
+  const fav=RECS_.filter(r=>FAV.indexOf(r.name)>=0);
+  let h='<option value="">Vyberte recepturu…</option>';
+  if(fav.length)h+=`<optgroup label="⭐ Oblíbené">${fav.map(opt).join('')}</optgroup>`;
+  const rest=RECS_.filter(r=>FAV.indexOf(r.name)<0);
+  const plain=rest.filter(r=>!r.podskupina);
+  if(plain.length)h+=`<optgroup label="${esc(GROUPS[ED.skupina]||'')}">${plain.map(opt).join('')}</optgroup>`;
+  Array.from(new Set(rest.filter(r=>r.podskupina).map(r=>r.podskupina))).forEach(sg=>{
+    h+=`<optgroup label="${esc(sg)}">${rest.filter(r=>r.podskupina===sg).map(opt).join('')}</optgroup>`;
+  });
+  if(sel&&!RECS.some(r=>r.name===sel))h+=`<option value="${esc(sel)}" selected>${esc(sel)} (smazaná receptura)</option>`;
+  return h;
+}
+function vyrobekHTML(){
+  const rec=RECS.find(r=>r.name===ED.receptura);
+  if(!ED.receptura)return '<input type="text" disabled placeholder="Nejdřív vyber recepturu">';
+  const v=rec?rec.vyrobky:[ED.vyrobek].filter(Boolean);
+  if(v.length===1)return `<input type="text" readonly value="${esc(v[0])}">`;
+  return `<select onchange="A.vyr(this.value)"><option value="">Vyberte výrobek…</option>${v.map(n=>`<option value="${esc(n)}"${n===ED.vyrobek?' selected':''}>${esc(n)}</option>`).join('')}</select>`;
+}
+function personHTML(field,label,list){
+  const v=ED[field],custom=ED[field+'C']||(v&&list.indexOf(v)<0);
+  return `<div><label>${label} *</label>
+    <select onchange="A.person('${field}',this.value)"><option value="">Vyberte…</option>
+    ${list.map(n=>`<option value="${esc(n)}"${!custom&&v===n?' selected':''}>${esc(n)}</option>`).join('')}
+    <option value="__c"${custom?' selected':''}>Jiné jméno…</option></select>
+    <input type="text" id="ed-${field}-c" placeholder="Zadej jméno" value="${custom?esc(v):''}" style="${custom?'':'display:none;'}margin-top:8px" oninput="A.personText('${field}',this.value)"></div>`;
+}
+function spHTML(){
+  return ED.spotreby.map((d,i)=>`<div class="sprow"><input type="date" value="${esc(d)}" oninput="A.sp(${i},this.value)">${ED.spotreby.length>1?`<button class="mini" onclick="A.spDel(${i})" aria-label="Odebrat datum">✕</button>`:''}</div>`).join('')
+    +(ED.spotreby.length<3?'<button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.spAdd()">＋ další datum spotřeby</button>':'');
+}
+function ingHTML(){
+  if(!ED.receptura)return '<div class="hint">Nejdřív vyber recepturu.</div>';
+  const rec=RECS.find(r=>r.name===ED.receptura);
+  if(rec&&rec.ingByVyr&&!ED.vyrobek)return '<div class="hint">Nejdřív vyber výrobek, suroviny se načtou podle něj.</div>';
+  if(!ED.ing.length)return `<div class="hint warn">${rec?'Tato receptura zatím nemá žádné suroviny. Doplň je v Nastavení → Receptury a pak míchání otevři znovu.':'Receptura už neexistuje, suroviny nejsou k dispozici.'}</div>`;
+  const kg=parseNum(ED.kg);
+  const exact=rec&&kg>0&&ingsFor(rec,ED.vyrobek).some(i=>i.fix&&i.fix[String(kg)]!=null&&i.fix[String(kg)]!=='');
+  return (exact?`<div class="hint" style="color:#8a5a00">✓ Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
+    `<div class="tblwrap"><table class="ing"><thead><tr><th>Surovina</th><th>Množství</th><th>Datum spotřeby suroviny</th></tr></thead><tbody>`+
+    ED.ing.map((i,ix)=>`<tr><td>${esc(i.name)}</td><td class="qty">${fmtNum(i.mnozstvi)} ${esc(i.unit)}</td><td>${i.noDate?'<span class="hint">—</span>':`<input type="date" value="${esc(i.datum||'')}" oninput="A.ingDate(${ix},this.value)">`}</td></tr>`).join('')+
+    '</tbody></table></div>';
+}
+function nesHTML(){
+  const rec=RECS.find(r=>r.name===ED.receptura);
+  if(!rec||!(rec.solNeso>0))return '';
+  return `<label style="display:flex;align-items:center;gap:14px;font-size:21px;color:var(--text);background:#fff4d6;border:2px solid #f0cf85;border-radius:10px;padding:14px;cursor:pointer"><input type="checkbox" style="width:30px;height:30px"${ED.nesolena?' checked':''} onchange="A.nes(this.checked)">Nesolená surovina (sůl ${fmtNum(rec.solNeso)} kg na 100 kg masa)</label>`;
+}
+function editorHTML(){
+  const isNew=ED.id===null;
+  return `<div class="panel"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'}</h2><button class="x" onclick="A.edClose()" aria-label="Zavřít">✕</button></div>
+  <div class="body"><div id="ed-err" class="err" style="display:none"></div>
+    <div style="margin-bottom:14px;max-width:340px"><label>Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
+    <div class="grid2">
+      <div><label>Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
+      <div><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>
+    </div>
+    <label>Datum spotřeby výrobku * <span style="font-weight:normal">(u jednoho míchání může být víc dat)</span></label>
+    <div id="ed-sp" style="margin-bottom:14px">${spHTML()}</div>
+    <div style="margin-bottom:14px;max-width:340px"><label>Množství masa (kg) *</label><input type="text" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>
+    <div class="grid2">${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}</div>
+    <h3 style="margin-top:6px">Suroviny</h3>${(RECS.find(r=>r.name===ED.receptura)||{}).note?`<div class="hint warn">📝 ${esc(RECS.find(r=>r.name===ED.receptura).note)}</div>`:''}
+    <div id="ed-ing">${ingHTML()}</div>
+    <div id="ed-nes" style="margin-top:14px">${nesHTML()}</div>
+    <div style="margin-top:18px"><label>Poznámka</label><input type="text" id="ed-pozn" value="${esc(ED.poznamka)}" placeholder="Volitelná poznámka" oninput="A.set('poznamka',this.value)"></div>
+  </div>
+  <div class="foot"><button class="btn" onclick="A.edSave()">💾 Uložit míchání</button>${isNew?'':'<button class="btn danger" onclick="A.edDel()">🗑 Smazat</button>'}<span class="sp2"></span><button class="btn gray" onclick="A.edClose()">Zrušit</button></div></div>`;
+}
+function recalc(){
+  const rec=RECS.find(r=>r.name===ED.receptura);
+  if(!rec)return;
+  const kg=parseNum(ED.kg),prev={};
+  ED.ing.forEach(i=>{prev[i.name]=i.datum;});
+  ED.ing=ingsFor(rec,ED.vyrobek).map(ing=>({
+    name:ing.name,unit:ing.unit,noDate:!!ing.noDate,
+    mnozstvi:kg>0?((ED.nesolena&&rec.solNeso>0&&FIXMAP[normName(ing.name)]==='sul')?r2(rec.solNeso*kg/100):calcQty(ing,kg)):null,
+    datum:ing.noDate?'':(prev[ing.name]?prev[ing.name]:(SDAT[ing.name]||''))
+  }));
+}
+function syncEd(){
+  const g=id=>document.getElementById(id);
+  if(g('ed-datum'))ED.datum=g('ed-datum').value;
+  if(g('ed-kg'))ED.kg=g('ed-kg').value;
+  if(g('ed-pozn'))ED.poznamka=g('ed-pozn').value;
+  ['masiroval','autor'].forEach(f=>{const c=g('ed-'+f+'-c');if(c&&c.style.display!=='none')ED[f]=c.value;});
+  ED.spotreby=Array.prototype.map.call(document.querySelectorAll('#ed-sp input[type=date]'),x=>x.value);
+  document.querySelectorAll('#ed-ing input[type=date]').forEach((x,k)=>{
+    const ix=Array.prototype.map.call(ED.ing,(i,n)=>i.noDate?-1:n).filter(n=>n>=0)[k];
+    if(ix!==undefined)ED.ing[ix].datum=x.value;
+  });
+}
+
+/* ---------- editor receptury ---------- */
+function openRecEditor(i){
+  if(i==null){
+    RE={orig:null,name:'',podskupina:'',note:'',solNeso:'',skupina:'ostatni',vyrobky:[''],fixKgs:[],per:false,sel:0,maps:[],ing:[{name:'Voda',unit:'l',per100:'',fix:{},noDate:true}]};
+  }else{
+    const r=RECS[i];
+    RE={orig:r.name,name:r.name,podskupina:r.podskupina||'',note:r.note||'',solNeso:r.solNeso>0?fmtIn(r.solNeso):'',skupina:r.skupina,vyrobky:r.vyrobky.slice(),fixKgs:(r.fixKgs||[]).slice(),
+        per:!!r.ingByVyr,sel:0,maps:[],ing:[]};
+    const cv=list=>list.map(x=>{const fx={};Object.keys(x.fix||{}).forEach(k=>{fx[k]=fmtIn(x.fix[k]);});return {name:x.name,unit:x.unit,per100:fmtIn(x.per100),fix:fx,noDate:!!x.noDate};});
+    if(r.ingByVyr){RE.maps=r.vyrobky.map(v=>cv(r.ingByVyr[v]||[]));RE.ing=RE.maps[0]||[];}
+    else RE.ing=cv(r.ingredience);
+  }
+  showOverlay(reHTML());
+}
+function reVyrHTML(){
+  return RE.vyrobky.map((v,i)=>`<div class="sprow"><input type="text" value="${esc(v)}" placeholder="Název výrobku" oninput="A.reVyr(${i},this.value)"><button class="mini" onclick="A.reVyrDel(${i})" aria-label="Odebrat">✕</button></div>`).join('')
+    +'<button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.reVyrAdd()">＋ přidat výrobek</button>';
+}
+function reIngHTML(){
+  const ks=RE.fixKgs;
+  const per=`<label style="display:flex;align-items:center;gap:12px;font-size:19px;color:var(--text);margin-bottom:12px;cursor:pointer"><input type="checkbox" style="width:28px;height:28px"${RE.per?' checked':''} onchange="A.rePer(this.checked)">Každý výrobek má vlastní suroviny</label>`+
+    (RE.per?`<div style="margin-bottom:12px"><label>Suroviny výrobku:</label><select onchange="A.reSel(+this.value)">${RE.vyrobky.map((v,i)=>`<option value="${i}"${i===RE.sel?' selected':''}>${esc(v||'(bez názvu)')}</option>`).join('')}</select></div>`:'');
+  return per+`<div class="tblwrap"><table class="ing re"><thead><tr><th>Surovina</th><th>Jedn.</th><th>Na 100 kg</th>${ks.map((k,ki)=>`<th>Pevně ${fmtNum(k)} kg<button class="mini" onclick="A.reKgDel(${ki})" aria-label="Odebrat dávku">✕</button></th>`).join('')}<th>Bez data</th><th></th></tr></thead><tbody>`+
+    RE.ing.map((x,i)=>`<tr>
+      <td><input type="text" value="${esc(x.name)}" placeholder="Název" oninput="A.reI(${i},'name',this.value)"></td>
+      <td><select onchange="A.reI(${i},'unit',this.value)"><option value="kg"${x.unit==='kg'?' selected':''}>kg</option><option value="l"${x.unit==='l'?' selected':''}>l</option></select></td>
+      <td><input type="text" inputmode="decimal" value="${esc(x.per100)}" style="width:96px" oninput="A.reI(${i},'per100',this.value)"></td>
+      ${ks.map(k=>`<td><input type="text" inputmode="decimal" value="${esc(x.fix[String(k)]||'')}" style="width:96px" oninput="A.reFix(${i},'${k}',this.value)"></td>`).join('')}
+      <td style="text-align:center"><input type="checkbox"${x.noDate?' checked':''} onchange="A.reI(${i},'noDate',this.checked)"></td>
+      <td><button class="mini" onclick="A.reIngDel(${i})" aria-label="Odebrat surovinu">✕</button></td></tr>`).join('')+
+    `</tbody></table></div><div class="row" style="margin-top:10px"><button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.reIngAdd()">＋ přidat surovinu</button><button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.reKgAdd()">＋ přidat pevnou dávku (kg)</button></div>`;
+}
+function reHTML(){
+  const isNew=RE.orig===null;
+  return `<div class="panel wide"><div class="ph"><h2>${isNew?'Nová receptura':'Receptura'}</h2><button class="x" onclick="A.edClose()" aria-label="Zavřít">✕</button></div>
+  <div class="body"><div id="re-err" class="err" style="display:none"></div>
+    <div class="grid2">
+      <div><label>Název receptury *</label><input type="text" value="${esc(RE.name)}" oninput="A.reF('name',this.value)"></div>
+      <div><label>Skupina na tiskopisu</label><select onchange="A.reF('skupina',this.value)">${Object.keys(GROUPS).map(g=>`<option value="${g}"${RE.skupina===g?' selected':''}>${GROUPS[g]}</option>`).join('')}</select></div>
+    </div>
+    <div style="margin-bottom:10px"><label>Podskupina v seznamu při zadávání (např. Helifood; nech prázdné, když žádná)</label><input type="text" value="${esc(RE.podskupina)}" style="max-width:340px" oninput="A.reF('podskupina',this.value)"></div>
+    <div style="margin-bottom:6px"><label>Poznámka k dávkování (zobrazí se při zadání míchání)</label><input type="text" value="${esc(RE.note)}" oninput="A.reF('note',this.value)"></div>
+    <div style="margin-bottom:6px"><label>Sůl pro nesolenou surovinu (kg na 100 kg masa) — když vyplníš, při zadání míchání se objeví pole „Nesolená surovina“</label><input type="text" inputmode="decimal" value="${esc(RE.solNeso)}" style="max-width:200px" oninput="A.reF('solNeso',this.value)"></div>
+    <h3>Výrobky z této receptury</h3>
+    <div class="hint">Jeden název se při zadání míchání doplní sám, při víc názvech se nabídne výběr.</div>
+    <div id="re-vyr">${reVyrHTML()}</div>
+    <h3>Suroviny</h3>
+    <div class="hint">„Na 100 kg“ je základ pro přepočet na jiné množství masa. Pokud se má pro určité množství (třeba 100 nebo 150 kg) vážit vždy přesně dané množství, přidej „pevnou dávku“ a vyplň ji. U vyplněných dávek se použijí tato čísla místo přepočtu.</div>
+    <div id="re-ing">${reIngHTML()}</div>
+  </div>
+  <div class="foot"><button class="btn" onclick="A.reSave()">💾 Uložit recepturu</button>${isNew?'':'<button class="btn danger" onclick="A.reDel()">🗑 Smazat</button>'}<span class="sp2"></span><button class="btn gray" onclick="A.edClose()">Zrušit</button></div></div>`;
+}
+
+/* ================= export do Excelu ================= */
+function exportExcel(){
+  if(!BATCHES.length){toast('Zatím nejsou žádné záznamy k exportu.');return;}
+  if(typeof XLSX==='undefined'){toast('Knihovna pro Excel se nenačetla.');return;}
+  const all=[];
+  BATCHES.forEach(b=>(b.ingredience||[]).forEach(i=>{const k=i.name+' ('+i.unit+')';if(all.indexOf(k)<0)all.push(k);}));
+  const ih=[];all.forEach(k=>{ih.push(k);ih.push(k+' — spotřeba suroviny');});
+  const header=['Datum','Skupina','Výrobek','Receptura','Masa (kg)','Spotřeba výrobku','Masíroval','Autor záznamu','Poznámka'].concat(ih);
+  const rows=BATCHES.slice().sort((a,b)=>a.datum===b.datum?a.id-b.id:(a.datum<b.datum?-1:1)).map(b=>{
+    const m={};
+    (b.ingredience||[]).forEach(i=>{const k=i.name+' ('+i.unit+')';m[k]=i.mnozstvi;m[k+' — spotřeba suroviny']=i.datum?fmtD(i.datum):'';});
+    return [fmtD(b.datum),GROUPS[b.skupina]||'',b.vyrobek,b.receptura,b.kg,(b.spotreby||[]).map(fmtD).join(', '),b.masiroval,b.autor||'',b.poznamka||'']
+      .concat(ih.map(c=>m[c]!==undefined?m[c]:''));
+  });
+  const ws=XLSX.utils.aoa_to_sheet([header].concat(rows));
+  ws['!cols']=header.map(()=>({wch:22}));
+  const wb=XLSX.utils.book_new();
+  XLSX.utils.book_append_sheet(wb,ws,'Masírování');
+  XLSX.writeFile(wb,'masirovani_export_'+todayStr()+'.xlsx');
+}
+
+/* ================= akce (volané z HTML) ================= */
+window.A={
+  authClose(){authClose();},
+  async authOk(){
+    const a=document.getElementById('auth-1').value;
+    if(!a){showErr('auth-err','Zadej heslo.');return;}
+    busy('#auth-btn',true);
+    const r=await sbA.auth.signInWithPassword({email:EMAIL.nastaveni,password:a});
+    busy('#auth-btn',false);
+    if(r.error){showErr('auth-err',/invalid/i.test(r.error.message)?'Špatné heslo.':chyba(r.error));return;}
+    unlockUntil=Date.now()+600000;
+    const cb=authCb;authClose();if(cb)cb();
+  },
+  async loginOk(){
+    const p=document.getElementById('pw-login').value;
+    if(!p){showErr('login-err','Zadej heslo.');return;}
+    loginBusy(true);
+    const r=await sb.auth.signInWithPassword({email:EMAIL.appka,password:p});
+    if(r.error){ukazLogin(false,/invalid/i.test(r.error.message)?'Špatné heslo.':chyba(r.error).replace('Nic se neuložilo','Nepřihlášeno'));return;}
+    LS.set(DEN_KEY,todayStr());start();
+  },
+  async setupOk(){
+    const v=id=>document.getElementById(id).value;
+    const a=v('pw-a1'),n=v('pw-n1');
+    if(a.length<4||n.length<4){showErr('login-err','Obě hesla musí mít aspoň 4 znaky.');return;}
+    if(a!==v('pw-a2')){showErr('login-err','Hesla do appky se neshodují.');return;}
+    if(n!==v('pw-n2')){showErr('login-err','Hesla do Nastavení se neshodují.');return;}
+    if(a===n){showErr('login-err','Heslo do appky a do Nastavení musí být rozdílné.');return;}
+    loginBusy(true);
+    const r=await sb.rpc('prvni_nastaveni',{heslo_appka:a,heslo_nastaveni:n});
+    if(r.error){loginBusy(false);showErr('login-err',chyba(r.error));return;}
+    const l=await sb.auth.signInWithPassword({email:EMAIL.appka,password:a});
+    if(l.error){ukazLogin(false,'Hesla jsou uložená, přihlas se heslem do appky.');return;}
+    const l2=await sbA.auth.signInWithPassword({email:EMAIL.nastaveni,password:n});
+    if(!l2.error)unlockUntil=Date.now()+600000;
+    LS.set(DEN_KEY,todayStr());toast('✓ Hesla nastavena.');start();
+  },
+  znovu(){start();},
+  odhlasit(){odhlasit();},
+  pwChange(ktere){needAuth(()=>{showOverlay(pwHTML(ktere));setTimeout(()=>{const e=document.getElementById('pw-1');if(e)e.focus();},50);});},
+  async pwSave(ktere){
+    const a=document.getElementById('pw-1').value;
+    if(a.length<4){showErr('pw-err','Heslo musí mít aspoň 4 znaky.');return;}
+    if(a!==document.getElementById('pw-2').value){showErr('pw-err','Hesla se neshodují.');return;}
+    busy('#pw-btn',true);
+    const r=await sbA.rpc('zmen_heslo',{ktere:ktere,nove:a});
+    busy('#pw-btn',false);
+    if(r.error){showErr('pw-err',chyba(r.error));return;}
+    closeOverlay();toast('✓ Heslo '+(ktere==='appka'?'do appky':'do Nastavení')+' změněno.');
+  },
+  tab(t){
+    if(t==='nastaveni'&&S.tab!=='nastaveni'&&Date.now()>=unlockUntil){needAuth(()=>{S.tab=t;render();window.scrollTo(0,0);});return;}
+    S.tab=t;render();window.scrollTo(0,0);
+  },
+  day(n){S.day=addDays(S.day,n);S.start=0;render();},
+  today(){S.day=todayStr();S.start=0;render();},
+  setDay(v){if(!v)return;S.day=v;S.start=0;render();},
+  group(g){S.group=g;S.start=0;render();},
+  pg(d){S.start+=d*viewCols();render();},
+  print(){renderPrint();window.print();},
+  openDay(d){S.day=d;S.start=0;S.tab='tiskopis';render();window.scrollTo(0,0);},
+  async surDate(i,v){
+    const x=SURL[i];if(!x)return;
+    const old=SDAT[x.n];
+    if(v)SDAT[x.n]=v;else delete SDAT[x.n];
+    try{await ulozSuroviny([x.n]);}
+    catch(e){if(old)SDAT[x.n]=old;else delete SDAT[x.n];render();toast('⚠ '+chyba(e));return;}
+    render();toast(v?'✓ Datum uloženo.':'Datum smazáno.');
+  },
+  hf(v){S.hist.rec=v;render();},
+  hreset(){S.hist.rec='';render();},
+  hoff(d){S.hist.off=Math.max(0,S.hist.off+d);render();},
+  hwk(m){S.hist.sel=m;S.hist.day='';render();},
+  hday(d){S.hist.day=d;render();},
+  export(){exportExcel();},
+  fav(i){needAuth(async()=>{
+    const n=RECS[i].name,old=FAV.slice(),k=FAV.indexOf(n);
+    if(k>=0)FAV.splice(k,1);else FAV.push(n);
+    try{await saveFav();}catch(e){FAV=old;toast('⚠ '+chyba(e));}
+    render();
+  });},
+  oldImport(){needAuth(()=>document.getElementById('old-file').click());},
+  oldImportFile(inp){
+    const f=inp.files&&inp.files[0];if(!f)return;
+    const rd=new FileReader();
+    rd.onload=()=>{inp.value='';needAuth(()=>importStara(rd.result));};
+    rd.readAsText(f,'utf-8');
+  },
+
+  /* --- várka --- */
+  edit(id){openEditor(id);},
+  edClose(){closeOverlay();},
+  set(f,v){ED[f]=v;},
+  kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
+  nes(v){ED.nesolena=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
+  rec(name){
+    ED.receptura=name;ED.nesolena=false;
+    const rec=RECS.find(r=>r.name===name);
+    if(rec){
+      if(rec.vyrobky.length===1)ED.vyrobek=rec.vyrobky[0];
+      else if(rec.vyrobky.indexOf(ED.vyrobek)<0)ED.vyrobek='';
+      if(ED.id===null){
+        const l=lastOfRecipe(name);
+        if(l&&l.spotreby&&l.spotreby.length&&(ED.autoSp||ED.spotreby.every(d=>!d))){ED.spotreby=l.spotreby.slice();ED.autoSp=true;}
+      }
+    }else ED.vyrobek='';
+    recalc();
+    $('#ed-vyr').innerHTML=vyrobekHTML();
+    $('#ed-sp').innerHTML=spHTML();
+    $('#ed-ing').innerHTML=ingHTML();$('#ed-nes').innerHTML=nesHTML();
+  },
+  vyr(v){ED.vyrobek=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
+  person(f,v){
+    const c=document.getElementById('ed-'+f+'-c');
+    if(v==='__c'){ED[f+'C']=true;ED[f]='';c.style.display='block';c.value='';c.focus();}
+    else{ED[f+'C']=false;ED[f]=v;c.style.display='none';}
+  },
+  personText(f,v){ED[f]=v;},
+  sp(i,v){ED.spotreby[i]=v;ED.autoSp=false;},
+  spAdd(){syncEd();if(ED.spotreby.length<3){ED.spotreby.push('');ED.autoSp=false;$('#ed-sp').innerHTML=spHTML();}},
+  spDel(i){syncEd();ED.spotreby.splice(i,1);if(!ED.spotreby.length)ED.spotreby=[''];$('#ed-sp').innerHTML=spHTML();},
+  ingDate(ix,v){ED.ing[ix].datum=v;},
+  async edSave(){
+    syncEd();
+    const miss=[];
+    if(!ED.datum)miss.push('datum masírování');
+    if(!ED.receptura)miss.push('receptura');
+    if(!ED.vyrobek)miss.push('výrobek');
+    const kg=parseNum(ED.kg);
+    if(!(kg>0))miss.push('množství masa (kg)');
+    const sp=ED.spotreby.filter(Boolean);
+    if(!sp.length)miss.push('datum spotřeby');
+    if(!String(ED.masiroval).trim())miss.push('masíroval');
+    if(!String(ED.autor).trim())miss.push('autor záznamu');
+    if(miss.length){showErr('ed-err','Vyplň prosím: '+miss.join(', ')+'.');return;}
+    const rec=RECS.find(r=>r.name===ED.receptura);
+    const old=ED.id?BATCHES.find(b=>b.id===ED.id):null;
+    const ing=ED.ing.map(i=>({name:i.name,unit:i.unit,mnozstvi:i.mnozstvi,datum:i.noDate?'':(i.datum||''),noDate:!!i.noDate}));
+    const nb={nesolena:!!ED.nesolena,id:old?old.id:newId(),datum:ED.datum,skupina:ED.skupina,receptura:ED.receptura,vyrobek:ED.vyrobek,kg:kg,
+              spotreby:sp,masiroval:String(ED.masiroval).trim(),autor:String(ED.autor).trim(),poznamka:String(ED.poznamka).trim(),ingredience:ing};
+    const btn='#overlay .foot .btn';busy(btn,true);
+    try{await ulozMichani(nb);}
+    catch(e){busy(btn,false);showErr('ed-err',chyba(e));return;}   // okno zůstane otevřené, nic se neztratí
+    const zmen=[];
+    ing.forEach(i=>{if(i.datum&&SDAT[i.name]!==i.datum){SDAT[i.name]=i.datum;zmen.push(i.name);}});
+    ulozSuroviny(zmen).catch(e=>toast('⚠ Míchání uloženo, ale data surovin ne: '+chyba(e)));
+    const bi=BATCHES.findIndex(b=>b.id===nb.id);
+    if(bi>=0)BATCHES[bi]=nb;else BATCHES.push(nb);
+    S.day=nb.datum;S.group=nb.skupina;
+    const idx=dayBatches(nb.datum,nb.skupina).findIndex(b=>b.id===nb.id),c=viewCols();
+    S.start=Math.floor(idx/c)*c;
+    closeOverlay();render();
+    toast('✓ Míchání uloženo — '+GROUPS[nb.skupina]+', sloupec '+(idx+1));
+  },
+  async edDel(){
+    if(!confirm('Opravdu smazat toto míchání? Z výkazu zmizí, v historii změn zůstane.'))return;
+    const id=ED.id;
+    try{await smazMichani(id);}catch(e){showErr('ed-err',chyba(e));return;}
+    BATCHES=BATCHES.filter(b=>b.id!==id);closeOverlay();render();toast('Míchání bylo smazáno.');
+  },
+
+  /* --- receptury --- */
+  recExport(){
+    const data={app:'masirovani',verze:1,ulozeno:new Date().toISOString(),receptury:RECS,oblibene:FAV};
+    const blob=new Blob([JSON.stringify(data,null,1)],{type:'application/json'});
+    const a=document.createElement('a');a.href=URL.createObjectURL(blob);a.download='masirovani_receptury_'+todayStr()+'.json';
+    document.body.appendChild(a);a.click();setTimeout(()=>{URL.revokeObjectURL(a.href);a.remove();},500);
+    toast('✓ Receptury uloženy do souboru.');
+  },
+  recImport(){needAuth(()=>document.getElementById('rec-file').click());},
+  recImportFile(inp){
+    const f=inp.files&&inp.files[0];if(!f)return;
+    const rd=new FileReader();
+    rd.onload=()=>{
+      inp.value='';
+      let d;try{d=JSON.parse(rd.result);}catch(e){toast('⚠ Soubor se nepodařilo přečíst.');return;}
+      const list=d&&d.receptury;
+      const ok=Array.isArray(list)&&list.length&&list.every(q=>q&&typeof q.name==='string'&&q.name&&GROUPS[q.skupina]&&Array.isArray(q.vyrobky)&&(Array.isArray(q.ingredience)||q.ingByVyr));
+      if(!ok){toast('⚠ Soubor neobsahuje správné receptury.');return;}
+      if(!confirm('Načíst '+list.length+' receptur ze souboru? Stávající receptury se přepíšou. Už uložená míchání zůstanou beze změny.'))return;
+      needAuth(async()=>{
+        const bR=RECS,bF=FAV;
+        RECS=list.map(q=>{q.ingredience=q.ingredience||[];q.fixKgs=q.fixKgs||[];return q;});
+        FAV=Array.isArray(d.oblibene)?d.oblibene:FAV;
+        try{await saveRecs();await saveFav();}catch(e){RECS=bR;FAV=bF;render();toast('⚠ '+chyba(e));return;}
+        render();toast('✓ Receptury načteny ('+RECS.length+').');
+      });
+    };
+    rd.readAsText(f,'utf-8');
+  },
+  recNew(){needAuth(()=>openRecEditor(null));},
+  recEdit(i){needAuth(()=>openRecEditor(i));},
+  reF(f,v){RE[f]=v;},
+  reVyr(i,v){RE.vyrobky[i]=v;if(RE.per){const o=document.querySelector('#re-ing select option[value="'+i+'"]');if(o)o.textContent=v||'(bez názvu)';}},
+  reVyrAdd(){RE.vyrobky.push('');if(RE.per)RE.maps.push([]);$('#re-vyr').innerHTML=reVyrHTML();if(RE.per)$('#re-ing').innerHTML=reIngHTML();},
+  reVyrDel(i){RE.vyrobky.splice(i,1);if(RE.per)RE.maps.splice(i,1);if(!RE.vyrobky.length){RE.vyrobky=[''];if(RE.per)RE.maps=[[]];}
+    if(RE.per){RE.sel=Math.min(RE.sel,RE.vyrobky.length-1);RE.ing=RE.maps[RE.sel];$('#re-ing').innerHTML=reIngHTML();}$('#re-vyr').innerHTML=reVyrHTML();},
+  rePer(on){
+    if(on){RE.per=true;RE.maps=RE.vyrobky.map(()=>clone(RE.ing));RE.sel=0;RE.ing=RE.maps[0];}
+    else{if(RE.maps.length&&!confirm('Vypnout? Zůstanou suroviny prvního výrobku ('+(RE.vyrobky[0]||'')+'), ostatní se zahodí.')){$('#re-ing').innerHTML=reIngHTML();return;}RE.ing=RE.maps[0]?clone(RE.maps[0]):RE.ing;RE.per=false;RE.maps=[];RE.sel=0;}
+    $('#re-ing').innerHTML=reIngHTML();
+  },
+  reSel(i){RE.sel=i;RE.ing=RE.maps[i];$('#re-ing').innerHTML=reIngHTML();},
+  reI(i,f,v){RE.ing[i][f]=v;},
+  reFix(i,k,v){RE.ing[i].fix[k]=v;},
+  reIngAdd(){RE.ing.push({name:'',unit:'kg',per100:'',fix:{},noDate:false});$('#re-ing').innerHTML=reIngHTML();},
+  reIngDel(i){RE.ing.splice(i,1);$('#re-ing').innerHTML=reIngHTML();},
+  reKgAdd(){
+    const v=parseNum(prompt('Pro kolik kg masa má být pevná dávka? (např. 120)'));
+    if(!(v>0))return;
+    if(RE.fixKgs.indexOf(v)>=0){toast('Tato dávka už v tabulce je.');return;}
+    RE.fixKgs.push(v);RE.fixKgs.sort((a,b)=>a-b);$('#re-ing').innerHTML=reIngHTML();
+  },
+  reKgDel(ki){
+    const k=String(RE.fixKgs[ki]);
+    if(!confirm('Odebrat pevnou dávku pro '+k+' kg?'))return;
+    RE.fixKgs.splice(ki,1);RE.ing.forEach(x=>{delete x.fix[k];});$('#re-ing').innerHTML=reIngHTML();
+  },
+  reSave(){needAuth(()=>A.reSave2());},
+  reSave2(){
+    const name=RE.name.trim(),errs=[];
+    if(!name)errs.push('Vyplň název receptury.');
+    else if(RECS.some(r=>r.name.toLowerCase()===name.toLowerCase()&&r.name!==RE.orig))errs.push('Receptura s tímto názvem už existuje.');
+    const parseIngs=(list,tag)=>{
+    const ing=[];
+    list.forEach((x,ix)=>{
+      const nm=x.name.trim();
+      const blank=!nm&&!String(x.per100).trim()&&Object.keys(x.fix).every(k=>!String(x.fix[k]).trim());
+      if(blank)return;
+      if(!nm){errs.push(tag+'surovina č. '+(ix+1)+' nemá název.');return;}
+      const p=parseNum(x.per100);
+      if(!(p>=0)){errs.push(tag+'u suroviny „'+nm+'“ doplň množství na 100 kg.');return;}
+      const fix={};
+      RE.fixKgs.forEach(k=>{
+        const s=String(x.fix[String(k)]==null?'':x.fix[String(k)]).trim();
+        if(s==='')return;
+        const n=parseNum(s);
+        if(!(n>=0))errs.push(tag+'u suroviny „'+nm+'“ je špatné číslo pro '+fmtNum(k)+' kg.');else fix[String(k)]=n;
+      });
+      const o={name:nm,unit:x.unit,per100:p};
+      if(x.noDate)o.noDate=true;
+      if(Object.keys(fix).length)o.fix=fix;
+      ing.push(o);
+    });
+      return ing;
+    };
+    let ing=[],ingBy=null;
+    const vy=RE.vyrobky.map(x=>x.trim());
+    if(RE.per){
+      ingBy={};
+      vy.forEach((v,k)=>{if(!v){errs.push('Výrobek č. '+(k+1)+' nemá název.');return;}ingBy[v]=parseIngs(RE.maps[k]||[],v+': ');});
+    }else ing=parseIngs(RE.ing,'');
+    if(errs.length){showErr('re-err',errs.join(' '));return;}
+    const vyr=RE.vyrobky.map(s=>s.trim()).filter(Boolean);
+    if(!vyr.length)vyr.push(name);
+    const allIng=ingBy?Object.keys(ingBy).reduce((a,k)=>a.concat(ingBy[k]),[]):ing;
+    const fk=RE.fixKgs.filter(k=>allIng.some(i=>i.fix&&i.fix[String(k)]!=null));
+    const rec={name:name,skupina:RE.skupina,vyrobky:vyr,ingredience:ing,fixKgs:fk,note:RE.note.trim(),solNeso:(parseNum(RE.solNeso)>0?parseNum(RE.solNeso):0),podskupina:RE.podskupina.trim()};
+    if(ingBy)rec.ingByVyr=ingBy;
+    const nR=RECS.slice();let nF=FAV;
+    if(RE.orig===null)nR.push(rec);
+    else{
+      nR[nR.findIndex(r=>r.name===RE.orig)]=rec;
+      if(name!==RE.orig)nF=FAV.map(n=>n===RE.orig?name:n);
+    }
+    ulozRecFav(nR,nF,'re-err','✓ Receptura uložena.');
+  },
+  reDel(){needAuth(()=>{
+    if(!confirm('Opravdu smazat recepturu „'+RE.orig+'“? Už uložená míchání zůstanou beze změny.'))return;
+    ulozRecFav(RECS.filter(r=>r.name!==RE.orig),FAV.filter(n=>n!==RE.orig),'re-err','Receptura byla smazána.');
+  });}
+};
+// uloží receptury (a oblíbené, když se změnily); při chybě nechá okno otevřené a nic nezmění
+async function ulozRecFav(nR,nF,errId,ok){
+  const bR=RECS,bF=FAV,favZmena=JSON.stringify(nF)!==JSON.stringify(FAV);
+  RECS=nR;FAV=nF;
+  busy('#overlay .foot .btn',true);
+  try{await saveRecs();if(favZmena)await saveFav();}
+  catch(e){RECS=bR;FAV=bF;busy('#overlay .foot .btn',false);showErr(errId,chyba(e));return;}
+  closeOverlay();render();toast(ok);
+}
+
+// převod dat ze staré appky (soubor ze zařízení, kde se zapisovalo jen do prohlížeče)
+async function importStara(text){
+  let d;try{d=JSON.parse(text);}catch(e){toast('⚠ Soubor se nepodařilo přečíst.');return;}
+  const s=d&&d.data;
+  if(!d||d.app!=='masirovani-stara-data'||!s){toast('⚠ Tohle není soubor se starými daty masírování.');return;}
+  const fixIng=list=>(list||[]).forEach(i=>{if(NAME_FIX[i.name])i.name=NAME_FIX[i.name];});
+  let varky=Array.isArray(s.mas2_varky)?s.mas2_varky:null;
+  if(!varky&&Array.isArray(s.mas_zaznamy)){   // úplně stará verze appky
+    varky=s.mas_zaznamy.map(z=>{const rec=RECS.find(r=>r.name===z.receptura);return {
+      id:(z.id||Date.now())*1000,datum:z.datum,skupina:rec?rec.skupina:'ostatni',receptura:z.receptura,vyrobek:z.vyrobek,kg:z.kg,
+      spotreby:(z.spotreby&&z.spotreby.length)?z.spotreby:(z.spotreba?[z.spotreba]:[]),masiroval:z.masiroval||'',autor:z.autor||'',poznamka:z.poznamka||'',
+      ingredience:(z.ingredience||[]).map(i=>({name:i.name,unit:i.unit,mnozstvi:i.mnozstvi,datum:i.datumSuroviny||'',noDate:!!i.noDate||i.name==='Voda'}))};});
+  }
+  varky=(varky||[]).filter(b=>b&&b.id&&b.datum&&b.receptura);
+  varky.forEach(b=>fixIng(b.ingredience));
+  const recs=Array.isArray(s.mas2_receptury)&&s.mas2_receptury.length?s.mas2_receptury:null;
+  if(recs)recs.forEach(q=>{fixIng(q.ingredience);if(q.ingByVyr)Object.keys(q.ingByVyr).forEach(k=>fixIng(q.ingByVyr[k]));q.ingredience=q.ingredience||[];q.fixKgs=q.fixKgs||[];if(q.podskupina===undefined)q.podskupina='';});
+  const sdat={};Object.keys(s.mas_suroviny_datumy||{}).forEach(k=>{const v=s.mas_suroviny_datumy[k];if(v)sdat[NAME_FIX[k]||k]=v;});
+  const nove=varky.filter(b=>!BATCHES.some(x=>x.id===Number(b.id))).length;
+  if(!confirm('Ve souboru je '+varky.length+' míchání (z toho '+nove+' nových), '+Object.keys(sdat).length+' dat surovin'+(recs?' a '+recs.length+' receptur – stávající receptury se přepíšou':'')+'.\n\nNačíst?'))return;
+  toast('Nahrávám…');
+  try{
+    const rows=varky.map(b=>batchToRow(Object.assign({},b,{id:Number(b.id),kg:Number(b.kg)})));
+    for(let i=0;i<rows.length;i+=500){const r=await sb.from('michani').upsert(rows.slice(i,i+500));if(r.error)throw r.error;}
+    Object.keys(sdat).forEach(k=>{SDAT[k]=sdat[k];});
+    await ulozSuroviny(Object.keys(sdat));
+    if(recs){RECS=recs;await saveRecs();if(Array.isArray(s.mas_oblibene)){FAV=s.mas_oblibene;await saveFav();}}
+    await nactiVse();
+  }catch(e){toast('⚠ '+chyba(e));try{await nactiVse();}catch(_){}render();return;}
+  render();toast('✓ Převedeno: '+varky.length+' míchání'+(recs?', '+recs.length+' receptur':'')+'.');
+}
+
+let rt=null;
+window.addEventListener('resize',function(){
+  clearTimeout(rt);
+  rt=setTimeout(()=>{if(S.tab==='tiskopis'&&$('#overlay').style.display==='none')render();},150);
+});
+start();
+})();
