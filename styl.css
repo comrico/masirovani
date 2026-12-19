@@ -226,6 +226,10 @@ body.tahne,body.tahne *{cursor:grabbing!important;user-select:none;-webkit-user-
 .panel h3{margin-top:8px}
 .fld{margin-bottom:18px}
 .blok{background:var(--surf2);border:2px solid var(--line);border-radius:var(--r);padding:16px 20px 18px;margin-bottom:18px}
+.kgvolba{display:flex;gap:12px;flex-wrap:wrap;align-items:stretch}
+.kgvolba .kgf{flex:0 1 260px;min-width:180px}
+.kgbtn{min-width:130px;min-height:62px;padding:0 20px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf);font-family:var(--head);font-size:22px;font-weight:700;color:var(--text)}
+.kgbtn[aria-pressed=true]{border-color:var(--pri);background:var(--pri-soft);color:var(--pri)}
 .blok h4{font-family:var(--head);font-size:21px;font-weight:700;margin-bottom:10px}
 .blok input[type=text],.blok input[type=date],.blok select{background-color:var(--surf)}
 .fld.narrow{max-width:320px}
@@ -381,6 +385,9 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
   .fld{margin-bottom:14px}
   .blok{padding:12px 16px 14px;margin-bottom:14px;border-width:1.5px}
   .blok h4{font-size:17px;margin-bottom:8px}
+  .kgbtn{min-width:96px;min-height:44px;font-size:17px;padding:0 14px;border-width:1.5px}
+  .kgvolba{gap:10px}
+  .kgvolba .kgf{flex-basis:200px;min-width:150px}
   .fld.narrow{max-width:260px}
   .grid2,.grid3{gap:14px;margin-bottom:14px}
   .splist .sprow input{width:200px}

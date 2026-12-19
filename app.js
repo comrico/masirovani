@@ -669,6 +669,9 @@ function nesHTML(){
   if(!rec||!(rec.solNeso>0))return '';
   return `<label class="nes"><input type="checkbox"${ED.nesolena?' checked':''} onchange="A.nes(this.checked)">Nesolená surovina (sůl ${fmtNum(rec.solNeso)} kg na 100 kg masa)</label>`;
 }
+// Stripsy: nejčastější množství masa jedním klepnutím (100 / 150 kg), vedle pole pro jiné množství
+const KG_STRIPSY=[100,150];
+const kgVolbaHTML=()=>KG_STRIPSY.map(k=>`<button type="button" class="kgbtn" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${k} kg</button>`).join('');
 const edSub=()=>`${esc(GROUPS[ED.skupina]||'')}${ED.datum?' · '+esc(dayName(ED.datum)):''}`;
 function editorHTML(){
   const isNew=ED.id===null;
@@ -683,7 +686,8 @@ function editorHTML(){
     <div class="blok"><h4>Maso</h4>
       <div class="fld"><label>Datum spotřeby masa * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
       <div id="ed-sp" class="splist">${spHTML()}</div></div>
-      <div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>
+      ${ED.skupina==='stripsy'?`<div class="fld" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><div class="kgvolba" id="ed-kgv">${kgVolbaHTML()}<input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="jiné množství" aria-label="Jiné množství masa (kg)" oninput="A.kg(this.value)"></div></div>`
+        :`<div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>`}
     </div>
     <div class="blok"><h4>Kdo míchal</h4>
       <div class="grid2" style="margin-bottom:0">${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}</div>
@@ -893,7 +897,8 @@ window.A={
   add(){openEditor(null);},
   edClose(){closeOverlay();},
   set(f,v){ED[f]=v;if(f==='datum'){const s=document.getElementById('ed-sub');if(s)s.innerHTML=edSub();}},
-  kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
+  kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();const kv=$('#ed-kgv');if(kv)kv.querySelectorAll('.kgbtn').forEach((b,i)=>b.setAttribute('aria-pressed',parseNum(v)===KG_STRIPSY[i]));},
+  kgSet(k){const f=$('#ed-kg');f.value=String(k);A.kg(f.value);},
   nes(v){ED.nesolena=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
   rec(name){
     ED.receptura=name;ED.nesolena=false;
