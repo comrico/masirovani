@@ -26,6 +26,7 @@ svg{flex:none;display:block}
 #app{display:flex;min-height:100vh}
 .nav{flex:0 0 120px;background:var(--surf);border-right:1px solid var(--line);padding:20px 12px;display:flex;flex-direction:column;gap:8px;position:sticky;top:0;height:100vh;z-index:40}
 .navdoc{text-align:center;font-family:var(--mono);font-weight:700;font-size:15px;color:var(--muted);padding-bottom:14px}
+.navdoc img{display:block;width:100%;height:auto;mix-blend-mode:multiply}   /* logo Comrico (bílé pozadí splyne s lištou) */
 .navi{display:flex;flex-direction:column;align-items:center;gap:6px;padding:14px 6px;border-radius:18px;border:none;background:transparent;font-size:16px;font-weight:700;color:var(--muted);transition:background-color .15s,color .15s}
 .navi:active{background:var(--surf2)}
 .navi[aria-current=page]{background:var(--pri);color:var(--on-pri)}

@@ -536,7 +536,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='19. 12. 2026 · appka verze 17';
+const NAVOD_STAV='19. 12. 2026 · appka verze 18';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -553,7 +553,7 @@ function viewNavod(){
     <p>Online náhrada papírového tiskopisu <b>Z-D-01-05 Denní výkaz masírování</b>. Zapisuje se do ní každé míchání (masírování) masa: receptura, výrobek, množství masa, data spotřeby masa i všech surovin a kdo míchal. Appka sama spočítá množství surovin podle receptury a vytiskne tiskopis A4 ve stejné podobě jako papírový.</p>
     <ul><li>Běží v prohlížeči na adrese <b>comrico.github.io/masirovani</b> – na tabletu i na počítači, nic se neinstaluje.</li>
     <li>Všechna zařízení vidí stejná data ve stejnou chvíli (co se zapíše na tabletu, hned se objeví na počítači).</li>
-    <li>Hlavní menu: <b>Tiskopis</b> (dnešní práce), <b>Historie</b> (dohledání), <b>Suroviny</b> (data spotřeby), <b>Nastavení</b> (receptury, seznam surovin, hesla, zálohy – pod druhým heslem) a <b>Odhlásit</b>.</li></ul>`);
+    <li>Vlevo nahoře logo Comrico. Hlavní menu: <b>Tiskopis</b> (dnešní práce), <b>Historie</b> (dohledání), <b>Suroviny</b> (data spotřeby), <b>Nastavení</b> (receptury, seznam surovin, hesla, zálohy – pod druhým heslem) a <b>Odhlásit</b>.</li></ul>`);
 
   h+=sec('tok','2. Jak je to provázané',`
     <div class="nvtok"><span>Seznam surovin</span><i>→</i><span>Receptury</span><i>→</i><span>Nové míchání</span><i>→</i><span>Tiskopis · Tisk · Historie · Excel</span></div>
@@ -724,7 +724,7 @@ function pwHTML(ktere){
 
 /* ================= vykreslení ================= */
 const TABS={tiskopis:'Tiskopis',historie:'Historie',suroviny:'Suroviny',nastaveni:'Nastavení'};
-$('#nav').innerHTML='<div class="navdoc">Z-D-01-05</div>'+Object.keys(TABS).map(t=>
+$('#nav').innerHTML='<div class="navdoc"><img src="lib/obr/comrico.jpg?v=1" alt="Comrico" width="318" height="113"></div>'+Object.keys(TABS).map(t=>
   `<button type="button" class="navi" data-tab="${t}" onclick="A.tab('${t}')"><span class="ico">${ic(t,30)}</span>${TABS[t]}</button>`).join('')+
   `<button type="button" class="navi navout" onclick="A.odhlasit()"><span class="ico">${ic('lock',30)}</span>Odhlásit</button>`;
 function render(){
