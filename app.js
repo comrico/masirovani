@@ -15,7 +15,7 @@ const FIXED=[
   {key:'danine',label:'danine'},
   {key:'olej',label:'rostlinný olej'}
 ];
-const FIXMAP={'voda':'voda','jedlá sůl':'sul','sůl kuchyňská':'sul',   /* starý název zůstává kvůli dřívějším mícháním */ 'nástřik 25%':'n25','nástřik 30%':'n30','danine':'danine','olej rostlinný':'olej','rostlinný olej':'olej','final 30%':'n30'};
+const FIXMAP=Object.assign(Object.create(null),{'voda':'voda','jedlá sůl':'sul','sůl kuchyňská':'sul',   /* starý název zůstává kvůli dřívějším mícháním */ 'nástřik 25%':'n25','nástřik 30%':'n30','danine':'danine','olej rostlinný':'olej','rostlinný olej':'olej','final 30%':'n30'});
 const HIDE_STRIPSY=['sul','n25','danine','olej'];
 
 /* ================= pomocné funkce ================= */
@@ -27,7 +27,11 @@ const dstr=d=>d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());
 const todayStr=()=>dstr(new Date());
 const parseD=s=>{const p=s.split('-').map(Number);return new Date(p[0],p[1]-1,p[2]);};
 const addDays=(s,n)=>{const d=parseD(s);d.setDate(d.getDate()+n);return dstr(d);};
-const fmtD=s=>{if(!s)return '';const p=s.split('-');return p[2]+'.'+p[1]+'.'+p[0];};
+const JE_DATUM=/^\d{4}-\d{2}-\d{2}$/;
+const jeDatum=s=>typeof s==='string'&&JE_DATUM.test(s);
+const fmtD=s=>{if(!jeDatum(s))return '';const p=s.split('-');return p[2]+'.'+p[1]+'.'+p[0];};   // cokoli jiného než datum se nevypíše
+const txt=v=>v==null?'':String(v);
+const ma=(o,k)=>Object.prototype.hasOwnProperty.call(o,k);
 const dayName=s=>parseD(s).toLocaleDateString('cs-CZ',{weekday:'long',day:'numeric',month:'long',year:'numeric'});
 const fmtNum=n=>n==null||n===''||isNaN(n)?'—':String(Math.round(Number(n)*100)/100).replace('.',',');
 const fmtIn=n=>n==null?'':String(n).replace('.',',');
@@ -73,10 +77,9 @@ const xBtn=(onclick,label)=>`<button type="button" class="ibtn" onclick="${oncli
 
 /* barva podle toho, kdo míchal (jemná, jen pro rychlé rozlišení – jméno je vždy napsané) */
 const BARVY=[['#E7F4EC','#1E7A45'],['#FCEFE2','#B05A12'],['#E8EEFC','#2F5BD3'],['#F3E8FB','#7A3FB0'],['#E3F4F6','#137784'],['#FBE9EE','#B23A5B']];
-const BARVY_JMEN={'radek jelínek':0,'viktor mlavets':1};
 function barva(jm){
-  const k=normName(jm||'');
-  if(k in BARVY_JMEN)return BARVY[BARVY_JMEN[k]];
+  const k=normName(jm||''),p=MASIROVAL.findIndex(n=>normName(n)===k);   // lidé ze seznamu mají barvu podle pořadí v něm
+  if(p>=0)return BARVY[p%BARVY.length];
   let h=0;for(const c of k)h=(h*31+c.codePointAt(0))>>>0;
   return BARVY[h%BARVY.length];
 }
@@ -106,16 +109,43 @@ const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-appka',persi
 const sbA=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-nastaveni',persistSession:false,autoRefreshToken:true}});
 
 function ingsFor(rec,vyr){return rec.ingByVyr?(rec.ingByVyr[vyr]||[]):rec.ingredience;}
-let RECS=[],FAV=[],SDAT={},SPOR={},BATCHES=[],SUR=null;   // SUR = uložený seznam surovin (Nastavení → Seznam surovin)
-let READY=false,CEKA=false,ZIVE=false;
+const prazdny=()=>Object.create(null);   // slovník bez zděděných klíčů (název „constructor“ apod. nic nerozbije)
+let RECS=[],FAV=[],SDAT=prazdny(),SPOR=prazdny(),BATCHES=[],SUR=null;   // SUR = uložený seznam surovin (Nastavení → Seznam surovin)
+let READY=false,CEKA=false,ZIVE=null;
 const NAME_FIX={'30%':'Nástřik 30%','Final 30%':'Nástřik 30%','Nástřík 30%':'Nástřik 30%'};
 
-const rowToBatch=r=>({id:Number(r.id),datum:r.datum,skupina:r.skupina,receptura:r.receptura,vyrobek:r.vyrobek,kg:Number(r.kg),
-  spotreby:r.spotreby||[],masiroval:r.masiroval||'',autor:r.autor||'',poznamka:r.poznamka||'',nesolena:!!r.nesolena,ingredience:r.ingredience||[]});
+/* Vše, co přijde z databáze nebo ze souboru, se nejdřív srovná do známého tvaru:
+   data jen jako RRRR-MM-DD, čísla jako čísla, skupina jen ze známých. Poškozený záznam tak appku neshodí. */
+const cisla=a=>Array.isArray(a)?a.map(Number).filter(n=>isFinite(n)&&n>0):[];
+const texty=a=>Array.isArray(a)?a.filter(x=>typeof x==='string'&&x.trim()):[];
+const cistaIng=a=>Array.isArray(a)?a.filter(i=>i&&typeof i==='object'&&!Array.isArray(i)).map(i=>({name:txt(i.name),unit:txt(i.unit),
+  mnozstvi:(i.mnozstvi==null||i.mnozstvi===''||!isFinite(Number(i.mnozstvi)))?null:Number(i.mnozstvi),datum:jeDatum(i.datum)?i.datum:'',noDate:!!i.noDate})):[];
+const rowToBatch=r=>({id:Number(r.id),datum:txt(r.datum),skupina:ma(GROUPS,r.skupina)?r.skupina:'ostatni',receptura:txt(r.receptura),vyrobek:txt(r.vyrobek),kg:Number(r.kg),
+  spotreby:Array.isArray(r.spotreby)?r.spotreby.filter(jeDatum):[],masiroval:txt(r.masiroval),autor:txt(r.autor),poznamka:txt(r.poznamka),nesolena:!!r.nesolena,ingredience:cistaIng(r.ingredience)});
+function cistaRecIng(l){
+  return Array.isArray(l)?l.filter(i=>i&&typeof i==='object'&&typeof i.name==='string'&&i.name.trim()).map(i=>{
+    const o={name:i.name.trim(),unit:i.unit==='l'?'l':'kg',per100:isFinite(Number(i.per100))&&Number(i.per100)>=0?Number(i.per100):0};
+    if(i.noDate)o.noDate=true;
+    if(i.fix&&typeof i.fix==='object'){const f={};Object.keys(i.fix).forEach(k=>{const kk=Number(k),n=Number(i.fix[k]);if(isFinite(kk)&&kk>0&&i.fix[k]!==''&&i.fix[k]!=null&&isFinite(n)&&n>=0)f[String(kk)]=n;});if(Object.keys(f).length)o.fix=f;}
+    return o;}):[];
+}
+function cistaRec(q){
+  if(!q||typeof q!=='object'||typeof q.name!=='string'||!q.name.trim())return null;
+  const r={name:q.name.trim(),skupina:q.skupina==='stripsy'?'stripsy':'ostatni',vyrobky:texty(q.vyrobky).map(v=>v.trim()),ingredience:cistaRecIng(q.ingredience),
+    fixKgs:cisla(q.fixKgs),note:txt(q.note),solNeso:Number(q.solNeso)>0?Number(q.solNeso):0,podskupina:txt(q.podskupina),kgFav:cisla(q.kgFav)};
+  if(!r.vyrobky.length)r.vyrobky=[r.name];
+  if(q.ingByVyr&&typeof q.ingByVyr==='object'&&!Array.isArray(q.ingByVyr)){r.ingByVyr={};r.vyrobky.forEach(v=>{r.ingByVyr[v]=cistaRecIng(ma(q.ingByVyr,v)?q.ingByVyr[v]:[]);});}
+  return r;
+}
+const cisteRecs=l=>{const seen=prazdny();return (Array.isArray(l)?l:[]).map(cistaRec).filter(r=>{if(!r)return false;const k=r.name.toLowerCase();if(seen[k])return false;seen[k]=1;return true;});};
+const cistySeznam=l=>Array.isArray(l)?l.filter(x=>x&&typeof x==='object'&&typeof x.name==='string'&&x.name.trim()).map(x=>({name:x.name.trim(),unit:x.unit==='l'?'l':'kg',noDate:!!x.noDate})):null;
+function nastavLidi(d){d=d&&typeof d==='object'?d:{};MASIROVAL=texty(d.masiroval);AUTORI=texty(d.autori);}
 const batchToRow=b=>({id:b.id,datum:b.datum,skupina:b.skupina,receptura:b.receptura,vyrobek:b.vyrobek,kg:b.kg,
   spotreby:b.spotreby||[],masiroval:b.masiroval||'',autor:b.autor||'',poznamka:b.poznamka||'',nesolena:!!b.nesolena,ingredience:b.ingredience||[]});
 
 async function nactiVse(){
+  const o=await sb.rpc('je_appka');if(o.error)throw o.error;
+  if(o.data!==true)throw new Error('not authenticated');   // odhlášeno jinde / změněné heslo / nový den
   const all=[];
   for(let from=0;;from+=1000){
     const r=await sb.from('michani').select('*').eq('smazano',false).order('id').range(from,from+999);
@@ -125,41 +155,56 @@ async function nactiVse(){
   }
   BATCHES=all.map(rowToBatch);
   const n=await sb.from('nastaveni').select('klic,data');if(n.error)throw n.error;
-  const m={};n.data.forEach(r=>{m[r.klic]=r.data;});
-  RECS=Array.isArray(m.receptury)?m.receptury:[];
-  FAV=Array.isArray(m.oblibene)?m.oblibene:[];
-  const lide=m.lide||{};MASIROVAL=lide.masiroval||[];AUTORI=lide.autori||[];
-  SUR=Array.isArray(m.suroviny)?m.suroviny:null;
+  const m=prazdny();n.data.forEach(r=>{m[r.klic]=r.data;});
+  RECS=cisteRecs(m.receptury);
+  FAV=texty(m.oblibene);
+  nastavLidi(m.lide);
+  SUR=cistySeznam(m.suroviny);
   const s=await sb.from('suroviny_datumy').select('nazev,datum,poradi');if(s.error)throw s.error;
-  SDAT={};SPOR={};s.data.forEach(r=>{if(r.datum)SDAT[r.nazev]=r.datum;if(r.poradi!=null)SPOR[r.nazev]=r.poradi;});
+  SDAT=prazdny();SPOR=prazdny();s.data.forEach(r=>{if(jeDatum(r.datum))SDAT[r.nazev]=r.datum;if(r.poradi!=null&&isFinite(Number(r.poradi)))SPOR[r.nazev]=Number(r.poradi);});
 }
 function chyba(e){
   console.error(e);
   const m=String((e&&(e.message||e.msg))||e);
   if(/Failed to fetch|NetworkError|network|Load failed/i.test(m))return 'Chybí připojení k internetu. Nic se neuložilo – zkontroluj Wi-Fi a zkus to znovu.';
-  if(/JWT|jwt|not authenticated|permission denied|row-level security/i.test(m))return 'Přihlášení vypršelo nebo chybí oprávnění. Nic se neuložilo – přihlas se znovu.';
+  if(/JWT|jwt|not authenticated|permission denied|row-level security|Nemáš oprávnění/i.test(m))return 'Přihlášení vypršelo nebo chybí oprávnění. Nic se neuložilo – přihlas se znovu.';
   return 'Nepodařilo se uložit: '+m;
 }
-async function ulozMichani(b){const r=await sb.from('michani').upsert(batchToRow(b));if(r.error)throw r.error;}
-async function smazMichani(id){const r=await sb.from('michani').update({smazano:true}).eq('id',id);if(r.error)throw r.error;}
+const jeOdhlaseno=e=>/JWT|jwt|not authenticated|permission denied|row-level security/i.test(String((e&&(e.message||e.msg))||e));
+// zápis heslem do appky; když databáze přihlášení odmítne, objeví se okno s heslem (rozepsaná práce zůstane pod ním)
+async function app(q){const r=await q;if(r.error){if(jeOdhlaseno(r.error))setTimeout(vyprselo,0);throw r.error;}return r;}
+async function ulozMichani(b){await app(sb.from('michani').upsert(batchToRow(b)));}
+async function smazMichani(id){
+  const r=await app(sb.from('michani').update({smazano:true}).eq('id',id).select('id'));
+  if(!r.data||!r.data.length){setTimeout(vyprselo,0);throw new Error('not authenticated');}   // nic se nezměnilo = databáze zápis nepustila
+}
 async function ulozSuroviny(names){
   if(!names.length)return;
-  const r=await sb.from('suroviny_datumy').upsert(names.map(n=>({nazev:n,datum:SDAT[n]||null})));if(r.error)throw r.error;
+  await app(sb.from('suroviny_datumy').upsert(names.map(n=>({nazev:n,datum:SDAT[n]||null}))));
 }
 // vlastní pořadí surovin – ukládá jen ty, kterým se pořadí změnilo
 async function ulozPoradi(rows){
   if(!rows.length)return;
-  const r=await sb.from('suroviny_datumy').upsert(rows.map(x=>({nazev:x.n,poradi:x.p})));if(r.error)throw r.error;
+  await app(sb.from('suroviny_datumy').upsert(rows.map(x=>({nazev:x.n,poradi:x.p}))));
 }
-async function ulozNastaveni(klic,data){const r=await sbA.from('nastaveni').upsert({klic:klic,data:data});if(r.error)throw r.error;}
+async function ulozNastaveni(klic,data){
+  const r=await sbA.from('nastaveni').upsert({klic:klic,data:data});
+  if(r.error){if(jeOdhlaseno(r.error))unlockUntil=0;throw r.error;}   // odemčení už neplatí → příští uložení se zeptá na heslo do Nastavení
+}
 const saveRecs=()=>ulozNastaveni('receptury',RECS);
 const saveFav=()=>ulozNastaveni('oblibene',FAV);
 
 // živé obnovování: co zapíše tablet, hned uvidí počítač (a naopak)
 function prekresli(){if(DRAG||$('#overlay').style.display!=='none'){CEKA=true;return;}render();}
+async function dozen(){   // načíst vše znovu (po probuzení tabletu, po výpadku Wi-Fi)
+  if(!READY)return;
+  try{await nactiVse();}catch(e){if(/Přihlášení/.test(chyba(e)))vyprselo();return;}
+  prekresli();
+}
 function zive(){
-  if(ZIVE)return;ZIVE=true;
-  sb.channel('zmeny')
+  if(ZIVE)return;
+  let bylo=false;
+  ZIVE=sb.channel('zmeny')
     .on('postgres_changes',{event:'*',schema:'public',table:'michani'},p=>{
       const r=p.new;if(!r||r.id==null)return;
       const id=Number(r.id),i=BATCHES.findIndex(b=>b.id===id);
@@ -168,19 +213,20 @@ function zive(){
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'suroviny_datumy'},p=>{
       const r=p.new;if(!r||!r.nazev)return;
-      if(r.datum)SDAT[r.nazev]=r.datum;else delete SDAT[r.nazev];
-      if(r.poradi!=null)SPOR[r.nazev]=r.poradi;else delete SPOR[r.nazev];
+      if(jeDatum(r.datum))SDAT[r.nazev]=r.datum;else delete SDAT[r.nazev];
+      if(r.poradi!=null&&isFinite(Number(r.poradi)))SPOR[r.nazev]=Number(r.poradi);else delete SPOR[r.nazev];
       prekresli();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'nastaveni'},p=>{
       const r=p.new;if(!r)return;
-      if(r.klic==='receptury')RECS=r.data;else if(r.klic==='oblibene')FAV=r.data;
-      else if(r.klic==='lide'){MASIROVAL=r.data.masiroval||[];AUTORI=r.data.autori||[];}
-      else if(r.klic==='suroviny')SUR=Array.isArray(r.data)?r.data:null;
+      if(r.klic==='receptury')RECS=cisteRecs(r.data);else if(r.klic==='oblibene')FAV=texty(r.data);
+      else if(r.klic==='lide')nastavLidi(r.data);
+      else if(r.klic==='suroviny')SUR=cistySeznam(r.data);
       prekresli();
     })
-    .subscribe();
+    .subscribe(st=>{if(st==='SUBSCRIBED'){if(bylo)dozen();bylo=true;}});   // znovu připojeno po výpadku → dohnat, co mezitím uteklo
 }
+function ziveStop(){if(ZIVE){try{sb.removeChannel(ZIVE);}catch(e){}ZIVE=null;}}
 const dayBatches=(day,g)=>BATCHES.filter(b=>b.datum===day&&b.skupina===g).sort((a,b)=>a.id-b.id);
 function splitBatch(b){
   const fixed={},extras=[];
@@ -255,7 +301,7 @@ function mcardHTML(b,info,idx){
 function viewTisk(){
   const cols=viewCols();
   const list=dayBatches(S.day,S.group);
-  const sheets=Math.max(1,Math.ceil((list.length+1)/SHEET));   // listy po 8 kvůli tisku
+  const sheets=Math.max(1,Math.ceil(list.length/SHEET));   // listy po 8 – stejně jako v tisku
   const maxStart=Math.max(0,Math.floor((list.length-1)/cols)*cols);
   S.start=Math.min(Math.floor(Math.max(0,S.start)/cols)*cols,maxStart);
   const infos=list.map(splitBatch);
@@ -370,9 +416,9 @@ function viewHist(){
 /* ================= suroviny ================= */
 let SURL=[];
 function viewSur(){
-  const info={};   // název -> {dated:bool}; všechny suroviny ze seznamu kromě těch „bez data spotřeby“
+  const info=prazdny();   // název -> {dated:bool}; všechny suroviny ze seznamu kromě těch „bez data spotřeby“
   surList().forEach(x=>{info[x.name]={dated:!x.noDate};});
-  const last={};
+  const last=prazdny();
   BATCHES.slice().sort((a,b)=>a.datum<b.datum?-1:1).forEach(b=>(b.ingredience||[]).forEach(i=>{if(i.datum&&!i.noDate)last[i.name]={d:b.datum,r:b.receptura};}));
   SURL=Object.keys(info).filter(n=>info[n].dated).map(n=>({n:n,d:SDAT[n]||'',l:last[n]}));
   // vlastní pořadí (přetažením) má přednost; suroviny bez pořadí jdou na konec, mezi sebou podle data
@@ -390,7 +436,7 @@ function viewSur(){
     const note=!x.d?'datum není zadané':(rest<0?'po datu spotřeby o '+(-rest)+' '+dn(-rest):(rest===0?'dnes končí':'zbývá '+rest+' '+dn(rest)));
     const tag=st==='exp'?`<span class="stag">${ic('pozor',18)}po datu</span>`:(st==='soon'?'<span class="stag">brzy končí</span>':'');
     h+=`<div class="surrow ${st}" data-n="${esc(x.n)}"><button type="button" class="grip" aria-label="Přesunout: ${esc(x.n)} (šipkami nahoru a dolů)" title="Chyť a přetáhni" onkeydown="A.surKey(event,${i})">${ic('uchyt',22)}</button><div class="surn"><div class="sh"><b>${esc(x.n)}</b>${tag}</div><small>${note}${x.l?' · naposledy '+fmtD(x.l.d)+' ('+esc(x.l.r)+')':''}</small></div>
-      <span class="dwrap${x.d?'':' prazdne'}"><input type="date" value="${esc(x.d)}" aria-label="Datum spotřeby: ${esc(x.n)}" onchange="A.surDate(${i},this.value)"></span>${xBtn(`A.surDate(${i},'')`,'Smazat datum')}</div>`;
+      <span class="dwrap${x.d?'':' prazdne'}"><input type="date" value="${esc(x.d)}" aria-label="Datum spotřeby: ${esc(x.n)}" onchange="A.surDate(this,this.value)"></span>${xBtn(`A.surDate(this,'')`,'Smazat datum')}</div>`;
   });
   return h+'</div></div>';
 }
@@ -398,7 +444,7 @@ function viewSur(){
 // přetahování za úchyt – myš i prst (pointer events), během tahu se řádky přeskupují živě
 let DRAG=null;
 async function surOrder(names){
-  const old=Object.assign({},SPOR),zmeny=[];
+  const old=Object.assign(prazdny(),SPOR),zmeny=[];
   names.forEach((n,p)=>{if(SPOR[n]!==p){SPOR[n]=p;zmeny.push({n:n,p:p});}});
   render();
   try{await ulozPoradi(zmeny);}
@@ -446,7 +492,7 @@ document.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.c
    Dokud ho nikdo v Nastavení neuloží, sestaví se celý sám z receptur – nic se nemusí přepisovat ručně. */
 function recLists(q){return q.ingByVyr?Object.keys(q.ingByVyr).map(k=>q.ingByVyr[k]||[]):[q.ingredience||[]];}
 function surList(){
-  const out=[],seen={};
+  const out=[],seen=prazdny();
   const add=(n,u,nd)=>{const k=normName(n||'');if(!k||seen[k])return;seen[k]=1;out.push({name:n,unit:u==='l'?'l':'kg',noDate:!!nd});};
   (SUR||[]).forEach(x=>add(x.name,x.unit,x.noDate));
   RECS.forEach(q=>recLists(q).forEach(l=>l.forEach(i=>add(i.name,i.unit,i.noDate))));
@@ -454,7 +500,7 @@ function surList(){
   return out;
 }
 const surFind=n=>surList().find(x=>normName(x.name)===normName(n));
-const surUse=n=>RECS.filter(q=>recLists(q).some(l=>l.some(i=>i.name===n))).length;
+const surUse=n=>{const k=normName(n);return RECS.filter(q=>recLists(q).some(l=>l.some(i=>normName(i.name)===k))).length;};
 let SZL=[],SZ=null;
 function nastTabs(){
   return `<div class="subtabs" role="tablist">${[['receptury','Receptury'],['suroviny','Seznam surovin'],['navod','Jak appka funguje']].map(t=>
@@ -486,23 +532,23 @@ async function szSave2(){
   if(!name){showErr('sz-err','Vyplň název suroviny.');return;}
   const L=surList(),old=SZ.orig;
   if(L.some(x=>normName(x.name)===normName(name)&&x.name!==old)){showErr('sz-err','Surovina „'+name+'“ už v seznamu je.');return;}
-  const nL=L.map(x=>x.name===old?{name:name,unit:unit,noDate:nd}:x);
+  const stejna=n=>old!=null&&normName(n)===normName(old);   // i když se v receptuře liší jen velikostí písmen
+  const nL=L.map(x=>stejna(x.name)?{name:name,unit:unit,noDate:nd}:x);
   if(!old)nL.push({name:name,unit:unit,noDate:nd});
   // propsat do receptur (název, jednotka, bez data)
   const nR=clone(RECS);let vRec=0;
-  if(old)nR.forEach(q=>{let z=false;recLists(q).forEach(l=>l.forEach(i=>{if(i.name===old){i.name=name;i.unit=unit;if(nd)i.noDate=true;else delete i.noDate;z=true;}}));if(z)vRec++;});
+  if(old)nR.forEach(q=>{let z=false;recLists(q).forEach(l=>l.forEach(i=>{if(stejna(i.name)){i.name=name;i.unit=unit;if(nd)i.noDate=true;else delete i.noDate;z=true;}}));if(z)vRec++;});
   const bS=SUR,bR=RECS;
-  busy('#overlay .foot .btn',true);
+  busy(OKNO,true);
   try{
     if(vRec){RECS=nR;await saveRecs();}
     SUR=nL;await ulozNastaveni('suroviny',nL);
     if(old&&name!==old&&(SDAT[old]||SPOR[old]!=null)){   // datum spotřeby a pořadí přejdou na nový název
-      const r=await sb.from('suroviny_datumy').upsert([{nazev:name,datum:SDAT[old]||null,poradi:SPOR[old]!=null?SPOR[old]:null},{nazev:old,datum:null,poradi:null}]);
-      if(r.error)throw r.error;
+      await app(sb.from('suroviny_datumy').upsert([{nazev:name,datum:SDAT[old]||null,poradi:SPOR[old]!=null?SPOR[old]:null},{nazev:old,datum:null,poradi:null}]));
       if(SDAT[old]){SDAT[name]=SDAT[old];delete SDAT[old];}
       if(SPOR[old]!=null){SPOR[name]=SPOR[old];delete SPOR[old];}
     }
-  }catch(e){SUR=bS;RECS=bR;busy('#overlay .foot .btn',false);showErr('sz-err',chyba(e));return;}
+  }catch(e){SUR=bS;RECS=bR;busy(OKNO,false);showErr('sz-err',chyba(e));return;}
   closeOverlay();render();
   toast('✓ Surovina uložena.'+(vRec?' Změněno i v '+vRec+' '+(vRec===1?'receptuře':'recepturách')+'.':''));
 }
@@ -536,7 +582,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='19. 12. 2026 · appka verze 21';
+const NAVOD_STAV='19. 12. 2026 · appka verze 22 (po auditu bezpečnosti a funkčnosti)';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -560,23 +606,25 @@ function viewNavod(){
     <ol><li><b>Seznam surovin</b> (Nastavení) je jediné místo, kde se surovina zakládá a pojmenovává. Určuje název, jednotku (kg / l) a jestli má datum spotřeby.</li>
     <li><b>Receptura</b> si suroviny bere jen ze seznamu (okno „přidat surovinu“) a ke každé určí množství na 100 kg masa, případně pevné dávky.</li>
     <li><b>Nové míchání</b>: vybereš recepturu a zadáš kg masa → appka spočítá suroviny. Data spotřeby surovin předvyplní ze záložky <b>Suroviny</b>.</li>
-    <li>Po uložení se míchání objeví na <b>Tiskopisu</b> (a v tisku, Historii a Excelu). Když v míchání změníš datum suroviny, propíše se zpět do záložky Suroviny jako nové výchozí.</li>
+    <li>Po uložení se míchání objeví na <b>Tiskopisu</b> (a v tisku, Historii a Excelu). Datum suroviny zadané v <b>novém</b> míchání se propíše zpět do záložky Suroviny jako nové výchozí. Při <b>úpravě</b> už uloženého míchání se propíše jen to datum, které jsi právě změnil – oprava poznámky ve starém míchání tak výchozí data nepřepíše.</li>
     <li>Uložené míchání si drží <b>vlastní kopii</b> surovin, množství a dat. Pozdější úprava receptury nebo přejmenování suroviny už zapsaná míchání nezmění – výkaz zůstává takový, jaký byl v den zápisu.</li></ol>
     <p>Přejmenování suroviny v seznamu se propíše do všech receptur i do záložky Suroviny (datum i pořadí jdou s ní). Seznam se navíc sám doplňuje o suroviny, které jsou v recepturách nebo mají datum, ale v seznamu ještě nejsou.</p>`);
 
   h+=sec('prihlaseni','3. Přihlášení a hesla',`
-    <ul><li><b>Heslo do appky</b> – společné pro všechny, zadává se jednou ráno na každém zařízení. Platí do půlnoci. Po půlnoci appka sama odhlásí (ne uprostřed rozepsaného míchání – počká, až se okno zavře) a ráno se zeptá znovu.</li>
+    <ul><li><b>Heslo do appky</b> – společné pro všechny, zadává se jednou ráno na každém zařízení. Platí do půlnoci. Po půlnoci appka sama odhlásí (ne uprostřed rozepsaného míchání – počká, až se okno zavře) a ráno se zeptá znovu. Hlídá to i <b>databáze</b>: přihlášení z předchozího dne přestane uznávat (rozepsané míchání jde dopsat do 3:00 ráno).</li>
+    <li>Když přihlášení vyprší uprostřed práce (nový den, změněné heslo), objeví se okno s heslem <b>nad</b> rozepsaným oknem – po přihlášení rozepsané míchání zůstane a stačí ho uložit znovu.</li>
     <li><b>Heslo do Nastavení</b> – druhé, rozdílné heslo. Chrání receptury, seznam surovin, hesla a nahrávání souborů. Po zadání zůstane odemčeno 10 minut (každá další akce dobu prodlouží), pak se Nastavení samo zamkne.</li>
     <li>Žádná jména ani e-maily – kdo míchal a kdo zapsal, se vybírá u každého míchání.</li>
-    <li>Hesla se mění v Nastavení → Receptury → Hesla (aspoň 4 znaky, musí být rozdílná). Po změně hesla do appky se ostatní zařízení zeptají na nové nejpozději další ráno.</li>
+    <li>Hesla se mění v Nastavení → Receptury → Hesla (aspoň 8 znaků, musí být rozdílná – hlídá to i databáze). Po změně hesla do appky se <b>všechna zařízení hned odhlásí</b> a zeptají se na nové; po změně hesla do Nastavení se Nastavení zamkne. Změna hesla se zapíše do historie změn. Heslo jde změnit jen tudy, jinou cestou ho databáze změnit nedovolí.</li>
     <li>Úplně první spuštění ukázalo okno pro nastavení obou hesel – jde to jen jednou.</li>
-    <li><b>Odhlásit</b> (červeně dole v menu) odhlásí hned a zamkne i Nastavení.</li></ul>`);
+    <li><b>Odhlásit</b> (červeně dole v menu) odhlásí hned <b>jen toto zařízení</b> (ostatní zůstanou přihlášená) a zamkne i Nastavení. Data zmizí z paměti stránky – bez nového přihlášení nejde nic zobrazit ani vytisknout.</li>
+    <li>Nastavení se po 10 minutách zamkne, i když je otevřené okno receptury – rozepsaná receptura zůstane, jen si uložení znovu vyžádá heslo.</li></ul>`);
 
   h+=sec('tiskopis','4. Tiskopis',`
     <ul><li>Nahoře datum dne: šipky o den zpět / vpřed, kalendář a tlačítko <b>Dnes</b>. Vpravo <b>Tisk</b>.</li>
     <li>Dvě skupiny: <b>Ostatní výrobky</b> (modrá) a <b>Stripsy</b> (červená), u každé počet míchání a kg masa za den. Klepnutím se přepíná.</li>
     <li>Každé míchání je jedna karta (= jeden sloupec papírového tiskopisu). <b>Nejnovější je vlevo</b>, hned za tlačítkem „Přidat míchání“.</li>
-    <li>Karta: číslo míchání a kg masa, název výrobku (vždy na 2 řádky), <b>Spotřeba masa</b> zeleně na třetím řádku, poznámka, pak jen <b>použité</b> suroviny – vždy v pořadí voda, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, olej, další. Pod názvem suroviny její datum spotřeby. Dole kdo masíroval a kdo zapsal (barva podle člověka).</li>
+    <li>Karta: číslo míchání a kg masa, název výrobku (vždy na 2 řádky), <b>Spotřeba masa</b> zeleně na třetím řádku, poznámka, pak jen <b>použité</b> suroviny – vždy v pořadí voda, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, olej, další. Pod názvem suroviny její datum spotřeby. Dole kdo masíroval a kdo zapsal (barva podle pořadí člověka v seznamu jmen).</li>
     <li>Řádky mají ve všech kartách stejnou výšku, aby se daly porovnávat. Na počítači se karty natáhnou na výšku obrazovky.</li>
     <li>Když je míchání víc, než se vejde, listuje se tlačítky <b>zpět / další</b>. Údaj „List 1 / 2“ odpovídá tištěným listům (8 míchání na list).</li>
     <li>Klepnutím na kartu se míchání otevře k úpravě.</li></ul>`);
@@ -589,9 +637,10 @@ function viewNavod(){
     <li><b>Kdo míchal</b>: Masíroval a Autor záznamu – výběr ze seznamu jmen, předvyplní se podle posledního míchání; „Jiné jméno…“ dovolí napsat jiné.</li>
     <li><b>Suroviny</b> se spočítají samy: množství na 100 kg × kg masa ÷ 100, zaokrouhleno na 2 desetinná místa (polovina dolů, 0,195 → 0,19). Když má receptura pro přesně toto množství <b>pevnou dávku</b>, použije se ta (zelené upozornění). Data spotřeby surovin se předvyplní ze záložky Suroviny, u surovin „bez data“ (voda) se nezadávají.</li>
     <li>Má-li receptura nastavenou sůl pro nesolenou surovinu, objeví se zaškrtávátko <b>Nesolená surovina</b> – sůl se pak počítá podle této hodnoty.</li>
-    <li>Poznámka k dávkování z receptury se ukáže nad surovinami. Vlastní <b>Poznámka</b> k míchání je volitelná.</li></ol>
+    <li>Poznámka k dávkování z receptury se ukáže nad surovinami hned po výběru receptury. Vlastní <b>Poznámka</b> k míchání je volitelná.</li>
+    <li>Když receptura (nebo výrobek) staršího míchání už v Nastavení neexistuje, appka to napíše, suroviny nechá, jak byly zapsané, a <b>nedovolí změnit kg</b> – neuměla by suroviny přepočítat. Ostatní údaje upravit jde.</li></ol>
     <ul><li><b>Uložit</b> jde, jen když je vyplněno vše s hvězdičkou; appka napíše, co chybí.</li>
-    <li>Když se uložení nepovede (třeba vypadne Wi-Fi), okno zůstane otevřené a nic se neztratí – stačí zkusit znovu.</li>
+    <li>Když se uložení nepovede (třeba vypadne Wi-Fi), okno zůstane otevřené a nic se neztratí – stačí zkusit znovu. Během ukládání jsou tlačítka okna zamčená, aby se nedalo omylem smazat nebo zavřít.</li>
     <li><b>Smazat</b> míchání ho odstraní z výkazu, ale v databázi i v historii změn zůstane (nic se nemaže natrvalo).</li>
     <li>Na tabletu se datum vybírá rolovacím kolečkem (den – měsíc – rok, měsíc jako „Leden – 01“).</li></ul>`);
 
@@ -630,18 +679,21 @@ function viewNavod(){
     <li>Změna se propíše do všech receptur a do záložky Suroviny. Už uložená míchání zůstanou, jak byla zapsaná.</li>
     <li>Šest pevných řádků tiskopisu (voda, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, olej) přejmenovat nejde – tiskopis je podle názvu řadí do pevných řádků. Jednotku a „bez data“ změnit jde.</li></ul>
     <h3>Další části (pod Recepturami)</h3>
-    <ul><li><b>Záloha receptur</b> – uloží receptury a oblíbené do souboru; načtení ze souboru (pod heslem) stávající receptury přepíše.</li>
+    <ul><li><b>Záloha receptur</b> – uloží receptury a oblíbené do souboru; načtení ze souboru (pod heslem) stávající receptury přepíše. Soubor se při načtení kontroluje; poškozený nebo podezřelý se odmítne celý.</li>
+    <li>Receptura: dva výrobky nesmí mít stejný název; když je vyplněná „Sůl pro nesolenou surovinu“, musí být mezi surovinami Jedlá sůl (jinak by zaškrtnutí nic nezměnilo).</li>
     <li><b>Data</b> – Export do Excelu: všechna míchání, každá surovina ve vlastním sloupci s množstvím a datem spotřeby.</li>
     <li><b>Hesla</b> – změna hesla do appky a do Nastavení.</li>
-    <li><b>Převod dat ze staré appky</b> – načte soubor ze zařízení, kde se dřív zapisovalo jen do prohlížeče (míchání, data surovin, receptury, oblíbené). Míchání, která už online jsou, se nezdvojí.</li></ul>`);
+    <li><b>Převod dat ze staré appky</b> – načte soubor ze zařízení, kde se dřív zapisovalo jen do prohlížeče (míchání, data surovin, receptury, oblíbené). Převod <b>jen přidává</b>: míchání, která už online jsou, se nezdvojí ani nepřepíšou; data surovin se doplní jen tam, kde online žádné není; receptury ze souboru stávající přepíšou (appka se předem zeptá).</li></ul>`);
 
   h+=sec('data','10. Kde jsou data a jak jsou chráněná',`
     <ul><li>Data jsou v online databázi (Supabase, servery ve Frankfurtu). Samotná stránka žádná data neobsahuje – bez hesla z ní nic nevyčteš.</li>
     <li>Práva hlídá <b>databáze</b>, ne jen stránka: heslo do appky smí číst a zapisovat míchání a data surovin; heslo do Nastavení navíc receptury, seznam surovin a hesla.</li>
     <li><b>Nic se nemaže natrvalo.</b> Smazané míchání je jen označené jako smazané.</li>
     <li><b>Historie změn</b>: databáze si ke každé změně sama zapíše kdy, kterým heslem (appka / nastavení) a jak to vypadalo před a po. Dá se tak dohledat každá úprava výkazu.</li>
-    <li><b>Noční záloha</b>: každou noc ve 2:30 se všechna data včetně historie změn uloží do soukromého úložiště jako soubor za každý den.</li>
-    <li><b>Živé obnovování</b>: změna z jednoho zařízení se na ostatních ukáže hned. Po probuzení tabletu se data načtou znovu.</li>
+    <li><b>Databáze kontroluje i tvar dat</b>: skupina jen Ostatní / Stripsy, kg větší než nula, data spotřeby jen jako skutečná data, rozumné délky textů. Co neodpovídá, neuloží. Appka navíc všechno, co z databáze nebo ze souboru přijde, před zobrazením srovná do známého tvaru – poškozený záznam ji neshodí a nemůže do stránky vložit cizí kód.</li>
+    <li><b>Noční záloha</b>: každou noc ve 2:30 se do soukromého úložiště uloží soubor za daný den – všechna míchání, receptury, seznamy a data surovin a k tomu historie změn za posledních 8 dní (starší historie je v dřívějších souborech a celá zůstává v databázi).</li>
+    <li><b>Živé obnovování</b>: změna z jednoho zařízení se na ostatních ukáže hned. Po probuzení tabletu a po výpadku Wi-Fi se data načtou znovu.</li>
+    <li>Když dvě zařízení upravují <b>stejné</b> míchání ve stejnou chvíli, platí to, co se uložilo později (obě verze jsou v historii změn).</li>
     <li>Bez internetu se nic neuloží – appka to vždy napíše a rozepsané okno nechá otevřené.</li></ul>`);
 
   h+=sec('zarizeni','11. Počítač a tablet',`
@@ -662,6 +714,15 @@ function viewNavod(){
     <li>Přejmenování „Sůl kuchyňská“ → „Jedlá sůl“ v databázi (receptury, datum, pořadí).</li>
     <li>Noční záloha – první běh spuštěný ručně proběhl v pořádku; automaticky poprvé v noci na 20. 12.</li>
     <li>Rozdělení vzhledu počítač / tablet, rolovací výběr data, bez chyb v konzoli.</li></ul>
+    <h3>Audit bezpečnosti a funkčnosti – 19. 12. 2026 (verze 22)</h3>
+    <p>Prošlo se všechno: práva v živé databázi, přístup zvenku bez hesla, úložiště a tajné klíče, zálohy, celý kód (nezávislá kontrola řádek po řádku) a funkce na zkušebních datech. Každý nález byl ověřen, opraven a přezkoušen; tisk A4 je po opravách bajt po bajtu stejný jako před nimi.</p>
+    <ul class="nvok"><li><b>Bez hesla se z databáze nedá nic přečíst ani zapsat</b> – vyzkoušeno zvenku na všech tabulkách a funkcích. Registrace nových účtů je vypnutá. Mazat natrvalo nejde nikomu.</li>
+    <li><b>Noční záloha</b>: zpřísněna kontrola tajného klíče (nalezená slabina zavřena týž den; podle záznamů provozu ji nikdo cizí nevyužil). V úložištích ani v jejich historii není klíč, heslo ani receptury.</li>
+    <li><b>Zobrazení dat</b>: data z databáze a ze souborů se před zobrazením čistí (viz kapitola 10) – vyzkoušeno se záměrně poškozenými a podstrčenými záznamy, bez jediné chyby.</li>
+    <li><b>Přihlášení</b>: platnost do půlnoci hlídá nově i databáze; odhlášení se týká jen vlastního zařízení; změna hesla odhlásí všechna zařízení hned; heslo jde změnit jen v Nastavení; hesla aspoň 8 znaků a rozdílná; po odhlášení nezůstane na stránce nic k přečtení ani k tisku; po novém přihlášení se neotevře Nastavení bez druhého hesla.</li>
+    <li><b>Stránka</b> má nastaveno, odkud smí načítat skripty a kam se smí připojovat (jen vlastní soubory a databáze appky).</li>
+    <li><b>Opravené chyby funkcí</b>: úprava starého míchání už nepřepíše výchozí data surovin; poznámka k dávkování se ukáže hned po výběru receptury; míchání se smazanou recepturou nejde uložit s jiným kg a špatnými surovinami; počet listů na obrazovce sedí s tiskem; datum v Surovinách se ukládá podle názvu (ne podle pořadí na obrazovce); po výpadku Wi-Fi se data dotáhnou; nový den začíná dnešním tiskopisem; převod starých dat nic nepřepisuje; receptura upravená současně na dvou zařízeních se neztratí; přejmenování suroviny najde i zápis lišící se velikostí písmen; při přepnutí na recepturu bez historie nezůstanou data spotřeby od jiné receptury.</li>
+    <li>Přepočty ověřeny znovu: zaokrouhlení (0,195 → 0,19), pevné dávky, nesolená surovina, tisk na víc listů, Historie, Excel.</li></ul>
     <h3>Omezení a co appka zatím neumí</h3>
     <ul class="nvpoz"><li>Seznam jmen Masíroval / Autor záznamu nejde v appce upravit (jen v databázi); „Jiné jméno…“ se do seznamu neuloží.</li>
     <li>Historie změn je jen v databázi a v noční záloze – appka ji zatím nezobrazuje.</li>
@@ -672,13 +733,20 @@ function viewNavod(){
     <li>Data ze staré appky (zařízení, kde se zapisovalo jen do prohlížeče) zatím nejsou převedená.</li>
     <li>Rolovací výběr data a přetahování surovin nebyly vyzkoušeny na skutečném iPadu, jen v napodobení tabletu.</li>
     <li>Bez internetu nejde zapisovat (záměr – data jsou jen online).</li>
-    <li>Odhlášení o půlnoci proběhne, jen když appka běží a není otevřené žádné okno; jinak při dalším otevření appky.</li></ul>`);
+    <li>Odhlášení o půlnoci proběhne, jen když appka běží a není otevřené žádné okno; jinak při dalším otevření appky. Databáze včerejší přihlášení přestane uznávat ve 3:00.</li>
+    <li>Kód stránky je veřejně čitelný (úložiště i stránka) – data v něm nejsou, ta chrání hesla. Bezpečnost proto stojí na <b>síle obou hesel</b>: doporučení aspoň 10–12 znaků, žádné slovo ani název firmy.</li>
+    <li>Kdo zná heslo do appky, může míchání zapisovat, měnit a označovat jako smazaná (to je účel appky). Každá změna je v historii změn a v nočních zálohách, takže se dá dohledat a vrátit.</li>
+    <li>Pořadí míchání ve dni se řídí časem zápisu podle hodin zařízení; míchání přesunuté na jiný den se zařadí podle původního času.</li>
+    <li>Přejmenování suroviny jsou tři zápisy za sebou; když uprostřed vypadne spojení, stačí uložení zopakovat.</li>
+    <li>Zálohu zatím nikdo nezkoušel obnovit naostro (soubory jsou čitelné a úplné, obnovu provede Claude).</li></ul>`);
 
   h+=sec('technika','13. Technické údaje pro údržbu',`
     <ul><li><b>Web</b>: GitHub Pages, veřejné úložiště comrico/masirovani – obsahuje jen stránku (index.html, app.js, styl.css, knihovny v lib/: Supabase, SheetJS pro Excel, písma). Receptury ani hesla v něm nejsou. Verze souborů se zvedá parametrem <code>?v=</code> v index.html.</li>
     <li><b>Databáze</b> (Supabase): tabulky <code>michani</code> (každé míchání vč. kopie surovin, příznak smazano), <code>suroviny_datumy</code> (název, datum spotřeby, pořadí), <code>nastaveni</code> (klíče receptury, oblibene, lide = seznamy jmen, suroviny = seznam surovin), <code>historie_zmen</code> (automaticky přes trigger), <code>role_uzivatelu</code> a <code>stav</code> (interní).</li>
-    <li><b>Hesla</b> = dva skryté účty (appka / nastavení); pravidla RLS podle role. Změna hesla přes funkci <code>zmen_heslo</code> (jen s heslem do Nastavení).</li>
-    <li><b>Záloha</b>: GitHub Actions v soukromém úložišti každou noc volá funkci <code>zaloha_vse</code> s tajným klíčem a uloží soubor <code>zalohy/RRRR-MM-DD.json</code>. Obnovu ze zálohy provede Claude.</li>
+    <li><b>Hesla</b> = dva skryté účty (appka / nastavení); pravidla RLS podle role. Změna hesla jen funkcí databáze, kterou smí volat pouze odemčené Nastavení; při změně se zruší všechna přihlášení daného účtu. Platnost přihlášení (dnešní den, do 3:00) ověřují pravidla databáze u každého čtení i zápisu.</li>
+    <li><b>Záloha</b>: GitHub Actions v soukromém úložišti každou noc zavolá zálohovací funkci databáze s tajným klíčem a uloží soubor <code>zalohy/RRRR-MM-DD.json</code>. Obnovu ze zálohy provede Claude.</li>
+    <li><b>Změny databáze</b> jsou sepsané v souborech ve složce <code>databaze</code> (mimo veřejné úložiště): 01 schéma, 02 výchozí data, 03 zpřísnění po auditu 19. 12. 2026.</li>
+    <li><b>Zkoušení bez hesel</b>: kopie stránky s napodobenou databází (umí i podstrčit poškozená data a napodobit vypršení přihlášení) a stránka, která porovná tisk a obrazovky se starší verzí.</li>
     <li><b>Pevné řádky</b> tiskopisu se poznají podle názvu suroviny (voda, jedlá sůl / sůl kuchyňská, nástřik 25 %, nástřik 30 % / final 30 %, danine, olej rostlinný / rostlinný olej).</li>
     <li>Při každé změně appky aktualizovat tuto záložku (datum a verze nahoře).</li></ul>`);
   return nastTabs()+h;
@@ -708,7 +776,7 @@ function viewNast(){
     <p class="hint">Záznamy jsou uložené online (${BATCHES.length} míchání) a každou noc se samy zálohují. Smazané míchání zmizí z výkazu, ale v historii změn zůstane. Excel obsahuje všechny záznamy včetně surovin a jejich dat spotřeby.</p>
     <div class="row"><button type="button" class="btn sec" onclick="A.export()">${ic('excel')}Export do Excelu</button></div></div></div>
     <div class="two"><div class="card"><h2>Hesla</h2>
-    <p class="hint"><b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Po změně hesla do appky se ostatní zařízení zeptají na nové heslo nejpozději zítra ráno.</p>
+    <p class="hint"><b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Po změně hesla do appky se všechna zařízení hned odhlásí a zeptají se na nové heslo.</p>
     <div class="row"><button type="button" class="btn out" onclick="A.pwChange('appka')">${ic('lock')}Změnit heslo do appky</button><button type="button" class="btn out" onclick="A.pwChange('nastaveni')">${ic('lock')}Změnit heslo do Nastavení</button></div></div>
     <div class="card"><h2>Převod dat ze staré appky</h2>
     <p class="hint">Načte soubor <i>masirovani_stara_data_….json</i> ze zařízení, kde se dřív zapisovalo jen do prohlížeče: míchání, data surovin, receptury i oblíbené. Míchání, která už online jsou, se nezdvojí.</p>
@@ -720,7 +788,7 @@ function pwHTML(ktere){
   const n=ktere==='appka'?'heslo do appky':'heslo do Nastavení';
   return `<div class="panel small"><div class="ph"><h2>${ic('lock',28)}Změnit ${n}</h2>${xBtn('A.edClose()','Zavřít')}</div><div class="body">
   <div id="pw-err" class="err" style="display:none"></div>
-  <p class="hint">Aspoň 4 znaky. Heslo do appky a do Nastavení musí být rozdílné.</p>
+  <p class="hint">Aspoň 8 znaků. Heslo do appky a do Nastavení musí být rozdílné. ${ktere==='appka'?'Po změně se <b>všechna zařízení hned odhlásí</b> a zeptají se na nové heslo.':'Po změně se Nastavení zamkne a odemkne se novým heslem.'}</p>
   <label for="pw-1">Nové ${n}</label>${pwInput('pw-1','new-password',"A.pwSave('"+ktere+"')")}
   <label for="pw-2">Nové ${n} znovu</label>${pwInput('pw-2','new-password',"A.pwSave('"+ktere+"')")}
   </div><div class="foot"><button type="button" class="btn" id="pw-btn" onclick="A.pwSave('${ktere}')">${ic('save')}Uložit heslo</button><span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
@@ -765,10 +833,11 @@ function ukazLogin(prvni,msg){
   let o=document.getElementById('login');
   if(!o){o=document.createElement('div');o.id='login';o.className='overlay';o.style.zIndex=90;o.style.background='var(--bg)';document.body.appendChild(o);}
   o.style.display='flex';
+  $('#print-root').innerHTML='';   // bez přihlášení není co tisknout
   o.innerHTML=prvni
     ?`<div class="panel login"><div class="ph"><h2>${ic('lock',28)}První spuštění – nastav hesla</h2></div><div class="body">
       <div id="login-err" class="err" style="display:none"></div>
-      <p class="hint">Appka je online a chrání ji dvě hesla. <b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Musí být rozdílná, aspoň 4 znaky. Tohle okno se ukáže jen jednou.</p>
+      <p class="hint">Appka je online a chrání ji dvě hesla. <b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Musí být rozdílná, aspoň 8 znaků. Tohle okno se ukáže jen jednou.</p>
       <label for="pw-a1">Heslo do appky</label>${pwInput('pw-a1','new-password','A.setupOk()')}
       <label for="pw-a2">Heslo do appky znovu</label>${pwInput('pw-a2','new-password','A.setupOk()')}
       <label for="pw-n1" style="margin-top:6px">Heslo do Nastavení</label>${pwInput('pw-n1','new-password','A.setupOk()')}
@@ -788,7 +857,7 @@ const loginBusy=on=>{const b=document.getElementById('login-btn');if(!b)return;i
 async function start(){
   const ses=(await sb.auth.getSession()).data.session;
   if(!ses||LS.get(DEN_KEY,'')!==todayStr()){
-    if(ses)await sb.auth.signOut();
+    if(ses)await sb.auth.signOut({scope:'local'});   // jen toto zařízení – ostatní zůstanou přihlášená
     let prvni=false;
     try{const r=await sb.rpc('hesla_nastavena');prvni=r.data===false;}catch(e){}
     ukazLogin(prvni);return;
@@ -797,35 +866,49 @@ async function start(){
   try{await nactiVse();}
   catch(e){
     const m=chyba(e);
-    if(/Přihlášení/.test(m)){await sb.auth.signOut();ukazLogin(false,'Přihlášení vypršelo, zadej heslo znovu.');return;}
+    if(/Přihlášení/.test(m)){LS.set(DEN_KEY,'');await sb.auth.signOut({scope:'local'});ukazLogin(false,'Přihlášení vypršelo, zadej heslo znovu.');return;}
     $('#view').innerHTML=`<div class="card"><div class="err">${esc(m.replace('Nic se neuložilo','Data se nenačetla'))}</div><button type="button" class="btn" onclick="A.znovu()">${ic('right')}Zkusit znovu</button></div>`;
     return;
   }
   skryjLogin();READY=true;
-  const a=dayBatches(S.day,'stripsy').length,b=dayBatches(S.day,'ostatni').length;if(a&&!b)S.group='stripsy';
+  document.querySelectorAll('#overlay .err').forEach(e=>{e.style.display='none';});   // hláška o vypršení v rozepsaném okně už neplatí
+  const a=dayBatches(S.day,'stripsy').length,b=dayBatches(S.day,'ostatni').length;if(a&&!b&&$('#overlay').style.display==='none')S.group='stripsy';
   render();zive();
 }
 async function odhlasit(msg){
   READY=false;unlockUntil=0;LS.set(DEN_KEY,'');
-  closeOverlay();authClose();
-  try{await sbA.auth.signOut();}catch(e){}
-  try{await sb.auth.signOut();}catch(e){}
+  if(S.tab==='nastaveni')S.tab='tiskopis';   // po novém přihlášení nesmí zůstat otevřené Nastavení bez druhého hesla
+  closeOverlay();authClose();dpClose();spClose();ziveStop();
+  // po odhlášení nic nezůstane v paměti ani na stránce (ani k tisku)
+  BATCHES=[];RECS=[];FAV=[];SUR=null;SDAT=prazdny();SPOR=prazdny();MASIROVAL=[];AUTORI=[];
+  $('#view').innerHTML='<div class="empty">Odhlašuji…</div>';$('#print-root').innerHTML='';
+  try{await sbA.auth.signOut({scope:'local'});}catch(e){}
+  try{await sb.auth.signOut({scope:'local'});}catch(e){}   // jen toto zařízení
+  $('#view').innerHTML='';
   ukazLogin(false,msg);
 }
+// databáze přihlášení už neuznává (změněné heslo, nový den, odhlášení) → zeptat se na heslo; rozepsané okno zůstane pod přihlášením
+function vyprselo(){
+  const o=document.getElementById('login');if(o&&o.style.display==='flex')return;
+  const okno=$('#overlay').style.display!=='none';
+  LS.set(DEN_KEY,'');unlockUntil=0;authClose();
+  if(S.tab==='nastaveni')S.tab='tiskopis';
+  ukazLogin(false,okno?'Přihlášení vypršelo – zadej heslo do appky. Rozepsané okno zůstane, po přihlášení ho ulož znovu.':'Přihlášení vypršelo, zadej heslo znovu.');
+}
+sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&READY)setTimeout(vyprselo,0);});
 // každou minutu: o půlnoci odhlásit (ne uprostřed rozepsaného míchání), po 10 minutách zamknout Nastavení
 function hlidani(){
   const volno=$('#overlay').style.display==='none';
   if(READY&&volno&&LS.get(DEN_KEY,'')!==todayStr()){odhlasit('Nový den – zadej heslo do appky.');return;}
-  if(unlockUntil&&Date.now()>unlockUntil&&volno){
-    unlockUntil=0;sbA.auth.signOut();
-    if(S.tab==='nastaveni'){S.tab='tiskopis';render();toast('🔒 Nastavení se po 10 minutách zamklo.');}
-  }
+  // zamkne se i s otevřeným oknem (rozepsaná receptura zůstane, uložení si heslo vyžádá znovu)
+  if(unlockUntil&&Date.now()>unlockUntil){unlockUntil=0;Promise.resolve(sbA.auth.signOut({scope:'local'})).catch(()=>{});}
+  if(READY&&!unlockUntil&&!authCb&&S.tab==='nastaveni'&&volno){S.tab='tiskopis';render();toast('🔒 Nastavení se po 10 minutách zamklo.');}
 }
 setInterval(hlidani,60000);
 document.addEventListener('visibilitychange',async()=>{
   if(document.visibilityState!=='visible')return;
   hlidani();
-  if(READY&&$('#overlay').style.display==='none'){try{await nactiVse();render();}catch(e){}}   // dohnat změny po uspání tabletu
+  dozen();   // dohnat změny po uspání tabletu
 });
 
 function needAuth(cb){
@@ -845,7 +928,8 @@ function authClose(){const o=document.getElementById('auth');if(o){o.style.displ
 /* ================= okna ================= */
 function showOverlay(html){const o=$('#overlay');o.innerHTML=html;o.style.display='flex';o.scrollTop=0;document.body.style.overflow='hidden';}
 function closeOverlay(){const o=$('#overlay');o.style.display='none';o.innerHTML='';document.body.style.overflow='';ED=null;RE=null;if(CEKA){CEKA=false;render();}}
-const busy=(sel,on)=>{const b=document.querySelector(sel);if(b)b.disabled=on;};
+const busy=(sel,on)=>{document.querySelectorAll(sel).forEach(b=>{b.disabled=on;});};
+const OKNO='#overlay .foot .btn,#overlay .ph .ibtn';   // během ukládání nejde okno zavřít ani smazat záznam
 function showErr(id,msg){const e=document.getElementById(id);if(!e)return;e.textContent=msg;e.style.display='block';e.scrollIntoView({block:'center'});}
 
 /* ---------- editor várky ---------- */
@@ -855,7 +939,7 @@ function openEditor(id){
   const b=id?BATCHES.find(x=>x.id===id):null;
   const last=lastBatch();
   if(b){
-    ED={id:b.id,skupina:b.skupina,nesolena:!!b.nesolena,datum:b.datum,receptura:b.receptura,vyrobek:b.vyrobek,kg:fmtIn(b.kg),spotreby:(b.spotreby&&b.spotreby.length)?b.spotreby.slice():[''],autoSp:false,
+    ED={id:b.id,puvKg:b.kg,skupina:b.skupina,nesolena:!!b.nesolena,datum:b.datum,receptura:b.receptura,vyrobek:b.vyrobek,kg:fmtIn(b.kg),spotreby:(b.spotreby&&b.spotreby.length)?b.spotreby.slice():[''],autoSp:false,
         masiroval:b.masiroval||'',autor:b.autor||'',poznamka:b.poznamka||'',ing:clone(b.ingredience||[])};
   }else{
     ED={id:null,skupina:S.group,nesolena:false,datum:S.day,receptura:'',vyrobek:'',kg:'',spotreby:[''],autoSp:false,masiroval:last?last.masiroval:'',autor:last?last.autor:'',poznamka:'',ing:[]};
@@ -880,9 +964,11 @@ function recOptions(sel){
 function vyrobekHTML(){
   const rec=RECS.find(r=>r.name===ED.receptura);
   if(!ED.receptura)return '<input type="text" disabled placeholder="Nejdřív vyber recepturu">';
-  const v=rec?rec.vyrobky:[ED.vyrobek].filter(Boolean);
+  const v=rec?rec.vyrobky.slice():[ED.vyrobek].filter(Boolean);
+  const stary=!!rec&&!!ED.vyrobek&&v.indexOf(ED.vyrobek)<0;   // výrobek se v receptuře mezitím přejmenoval – ukázat ten, který je u míchání opravdu zapsaný
+  if(stary)v.push(ED.vyrobek);
   if(v.length===1)return `<input type="text" readonly value="${esc(v[0])}">`;
-  return `<select onchange="A.vyr(this.value)"><option value="">Vyberte výrobek…</option>${v.map(n=>`<option value="${esc(n)}"${n===ED.vyrobek?' selected':''}>${esc(n)}</option>`).join('')}</select>`;
+  return `<select onchange="A.vyr(this.value)"><option value="">Vyberte výrobek…</option>${v.map(n=>`<option value="${esc(n)}"${n===ED.vyrobek?' selected':''}>${esc(n)}${stary&&n===ED.vyrobek?' (původní název)':''}</option>`).join('')}</select>`;
 }
 function personHTML(field,label,list){
   const v=ED[field],custom=ED[field+'C']||(v&&list.indexOf(v)<0);
@@ -896,14 +982,17 @@ function spHTML(){
   return ED.spotreby.map((d,i)=>`<div class="sprow"><input type="date" value="${esc(d)}" aria-label="Datum spotřeby masa ${i+1}" oninput="A.sp(${i},this.value)">${ED.spotreby.length>1?xBtn(`A.spDel(${i})`,'Odebrat datum'):''}</div>`).join('')
     +(ED.spotreby.length<3?`<button type="button" class="btn sec" onclick="A.spAdd()">${ic('plus')}další datum spotřeby</button>`:'');
 }
+// suroviny jde přepočítat, jen když receptura (a u receptur „po výrobcích“ i výrobek) pořád existuje
+const lzePocitat=rec=>!!rec&&(!rec.ingByVyr||!ED.vyrobek||ma(rec.ingByVyr,ED.vyrobek));
 function ingHTML(){
   if(!ED.receptura)return '<div class="hint">Nejdřív vyber recepturu.</div>';
   const rec=RECS.find(r=>r.name===ED.receptura);
   if(rec&&rec.ingByVyr&&!ED.vyrobek)return '<div class="hint">Nejdřív vyber výrobek, suroviny se načtou podle něj.</div>';
   if(!ED.ing.length)return `<div class="hint warn">${rec?'Tato receptura zatím nemá žádné suroviny. Doplň je v Nastavení → Receptury a pak míchání otevři znovu.':'Receptura už neexistuje, suroviny nejsou k dispozici.'}</div>`;
   const kg=parseNum(ED.kg);
+  const stara=!lzePocitat(rec)?'<div class="hint warn">Receptura nebo výrobek tohoto míchání už v Nastavení neexistuje. Suroviny zůstávají, jak byly zapsané – na jiné množství masa je appka nepřepočítá.</div>':'';
   const exact=rec&&kg>0&&ingsFor(rec,ED.vyrobek).some(i=>i.fix&&i.fix[String(kg)]!=null&&i.fix[String(kg)]!=='');
-  return (exact?`<div class="hint ok">${ic('save',22)}Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
+  return stara+(exact?`<div class="hint ok">${ic('save',22)}Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
     `<div class="tblwrap"><table class="ing"><thead><tr><th>Surovina</th><th>Množství</th><th>Datum spotřeby suroviny</th></tr></thead><tbody>`+
     ED.ing.map((i,ix)=>`<tr><td>${esc(i.name)}</td><td class="qty">${fmtNum(i.mnozstvi)} ${esc(i.unit)}</td><td${i.noDate?' class="nd"':''}>${i.noDate?'–':`<input type="date" value="${esc(i.datum||'')}" aria-label="Datum spotřeby: ${esc(i.name)}" oninput="A.ingDate(${ix},this.value)">`}</td></tr>`).join('')+
     '</tbody></table></div>';
@@ -933,15 +1022,16 @@ function recTilesList(){
   return l;
 }
 function recTilesHTML(){
-  const rec=RECS.find(r=>r.name===ED.receptura),vic=rec&&rec.vyrobky.length>1;
+  const rec=RECS.find(r=>r.name===ED.receptura),vic=rec&&(rec.vyrobky.length>1||(ED.vyrobek&&rec.vyrobky.indexOf(ED.vyrobek)<0));
   return `<div class="fld"><label>Receptura *</label><div class="rectiles" id="ed-rect">${recTilesList().map(n=>
     `<button type="button" class="rectile" aria-pressed="${n===ED.receptura}" onclick="A.recTile(this)" data-n="${esc(n)}">${esc(n)}${RECS.some(r=>r.name===n)?'':'<small>smazaná receptura</small>'}</button>`).join('')}</div></div>
     <div class="fld" id="ed-vyrbox"${vic?'':' hidden'}><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>`;
 }
 const edSub=()=>ED.datum?esc(dayName(ED.datum)):'';
+// poznámka k dávkování z receptury – ukáže se i hned po výběru receptury v novém míchání
+function noteHTML(){const note=(RECS.find(r=>r.name===ED.receptura)||{}).note;return note?`<div class="hint warn">${ic('poznamka',22)}<span>${esc(note)}</span></div>`:'';}
 function editorHTML(){
   const isNew=ED.id===null;
-  const note=(RECS.find(r=>r.name===ED.receptura)||{}).note;
   return `<div class="panel g-${ED.skupina}"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
   <div class="body"><div id="ed-err" class="err" style="display:none"></div>
     <div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
@@ -957,7 +1047,7 @@ function editorHTML(){
     <div class="blok"><h4>Kdo míchal</h4>
       <div class="grid2" style="margin-bottom:0">${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}</div>
     </div>
-    <h3>Suroviny</h3>${note?`<div class="hint warn">${ic('poznamka',22)}<span>${esc(note)}</span></div>`:''}
+    <h3>Suroviny</h3><div id="ed-note">${noteHTML()}</div>
     <div id="ed-ing">${ingHTML()}</div>
     <div id="ed-nes" style="margin-top:14px">${nesHTML()}</div>
     <div style="margin-top:18px"><label for="ed-pozn">Poznámka</label><input type="text" id="ed-pozn" value="${esc(ED.poznamka)}" placeholder="Volitelná poznámka" oninput="A.set('poznamka',this.value)"></div>
@@ -966,8 +1056,8 @@ function editorHTML(){
 }
 function recalc(){
   const rec=RECS.find(r=>r.name===ED.receptura);
-  if(!rec)return;
-  const kg=parseNum(ED.kg),prev={};
+  if(!lzePocitat(rec))return;   // bez platné receptury zůstanou suroviny, jak byly zapsané
+  const kg=parseNum(ED.kg),prev=prazdny();
   ED.ing.forEach(i=>{prev[i.name]=i.datum;});
   ED.ing=ingsFor(rec,ED.vyrobek).map(ing=>({
     name:ing.name,unit:ing.unit,noDate:!!ing.noDate,
@@ -1089,12 +1179,13 @@ window.A={
     loginBusy(true);
     const r=await sb.auth.signInWithPassword({email:EMAIL.appka,password:p});
     if(r.error){ukazLogin(false,/invalid/i.test(r.error.message)?'Špatné heslo.':chyba(r.error).replace('Nic se neuložilo','Nepřihlášeno'));return;}
+    if($('#overlay').style.display==='none'){S.day=todayStr();S.start=0;}   // nové přihlášení začíná dneškem (ne dnem, který zůstal otevřený od včera)
     LS.set(DEN_KEY,todayStr());start();
   },
   async setupOk(){
     const v=id=>document.getElementById(id).value;
     const a=v('pw-a1'),n=v('pw-n1');
-    if(a.length<4||n.length<4){showErr('login-err','Obě hesla musí mít aspoň 4 znaky.');return;}
+    if(a.length<8||n.length<8){showErr('login-err','Obě hesla musí mít aspoň 8 znaků.');return;}
     if(a!==v('pw-a2')){showErr('login-err','Hesla do appky se neshodují.');return;}
     if(n!==v('pw-n2')){showErr('login-err','Hesla do Nastavení se neshodují.');return;}
     if(a===n){showErr('login-err','Heslo do appky a do Nastavení musí být rozdílné.');return;}
@@ -1112,13 +1203,17 @@ window.A={
   pwChange(ktere){needAuth(()=>{showOverlay(pwHTML(ktere));setTimeout(()=>{const e=document.getElementById('pw-1');if(e)e.focus();},50);});},
   async pwSave(ktere){
     const a=document.getElementById('pw-1').value;
-    if(a.length<4){showErr('pw-err','Heslo musí mít aspoň 4 znaky.');return;}
+    if(a.length<8){showErr('pw-err','Heslo musí mít aspoň 8 znaků.');return;}
     if(a!==document.getElementById('pw-2').value){showErr('pw-err','Hesla se neshodují.');return;}
     busy('#pw-btn',true);
     const r=await sbA.rpc('zmen_heslo',{ktere:ktere,nove:a});
     busy('#pw-btn',false);
-    if(r.error){showErr('pw-err',chyba(r.error));return;}
-    closeOverlay();toast('✓ Heslo '+(ktere==='appka'?'do appky':'do Nastavení')+' změněno.');
+    if(r.error){const m=String(r.error.message||'');showErr('pw-err',/aspoň|rozdíln/.test(m)?m:chyba(r.error));return;}
+    closeOverlay();
+    // databáze při změně hesla odhlásí všechna zařízení s tímto heslem – i toto
+    if(ktere==='appka'){odhlasit('Heslo do appky je změněné. Všechna zařízení se odhlásila – přihlas se novým heslem.');return;}
+    unlockUntil=0;try{await sbA.auth.signOut({scope:'local'});}catch(e){}
+    S.tab='tiskopis';render();toast('✓ Heslo do Nastavení změněno. Odemkneš ho novým heslem.');
   },
   tab(t){
     if(t==='nastaveni'&&S.tab!=='nastaveni'&&Date.now()>=unlockUntil){needAuth(()=>{S.tab=t;render();window.scrollTo(0,0);});return;}
@@ -1137,9 +1232,10 @@ window.A={
     const names=SURL.map(x=>x.n);[names[i],names[j]]=[names[j],names[i]];
     await surOrder(names);const g=document.querySelectorAll('.surrow .grip')[j];if(g)g.focus();
   },
-  async surDate(i,v){
-    const x=SURL[i];if(!x)return;
-    const old=SDAT[x.n];
+  async surDate(el,v){   // podle názvu v řádku – pořadí na obrazovce se mezitím mohlo změnit
+    const row=el&&el.closest&&el.closest('.surrow'),n=row&&row.dataset.n;if(!n)return;
+    if(v&&!jeDatum(v))return;
+    const x={n:n},old=SDAT[x.n];
     if(v)SDAT[x.n]=v;else delete SDAT[x.n];
     try{await ulozSuroviny([x.n]);}
     catch(e){if(old)SDAT[x.n]=old;else delete SDAT[x.n];render();toast('⚠ '+chyba(e));return;}
@@ -1181,14 +1277,17 @@ window.A={
       else if(rec.vyrobky.indexOf(ED.vyrobek)<0)ED.vyrobek='';
       if(ED.id===null){
         const l=lastOfRecipe(name);
-        if(l&&l.spotreby&&l.spotreby.length&&(ED.autoSp||ED.spotreby.every(d=>!d))){ED.spotreby=l.spotreby.slice();ED.autoSp=true;}
+        if(ED.autoSp||ED.spotreby.every(d=>!d)){
+          if(l&&l.spotreby&&l.spotreby.length){ED.spotreby=l.spotreby.slice();ED.autoSp=true;}
+          else if(ED.autoSp){ED.spotreby=[''];ED.autoSp=false;}   // nová receptura nemá předchozí míchání → nenechat data od jiné receptury
+        }
       }
     }else ED.vyrobek='';
     recalc();
     $('#ed-vyr').innerHTML=vyrobekHTML();
     $('#ed-kgw').innerHTML=kgFieldHTML();   // tlačítka množství masa podle receptury
     $('#ed-sp').innerHTML=spHTML();
-    $('#ed-ing').innerHTML=ingHTML();$('#ed-nes').innerHTML=nesHTML();
+    $('#ed-ing').innerHTML=ingHTML();$('#ed-nes').innerHTML=nesHTML();$('#ed-note').innerHTML=noteHTML();
   },
   recTile(b){
     A.rec(b.dataset.n);
@@ -1221,14 +1320,17 @@ window.A={
     if(miss.length){showErr('ed-err','Vyplň prosím: '+miss.join(', ')+'.');return;}
     const rec=RECS.find(r=>r.name===ED.receptura);
     const old=ED.id?BATCHES.find(b=>b.id===ED.id):null;
+    if(!lzePocitat(rec)&&ED.puvKg!=null&&kg!==ED.puvKg){showErr('ed-err','Receptura nebo výrobek tohoto míchání už v Nastavení neexistuje, proto appka neumí přepočítat suroviny na jiné množství masa. Vrať původních '+fmtNum(ED.puvKg)+' kg, nebo vyber platnou recepturu.');return;}
     const ing=ED.ing.map(i=>({name:i.name,unit:i.unit,mnozstvi:i.mnozstvi,datum:i.noDate?'':(i.datum||''),noDate:!!i.noDate}));
     const nb={nesolena:!!ED.nesolena,id:old?old.id:newId(),datum:ED.datum,skupina:ED.skupina,receptura:ED.receptura,vyrobek:ED.vyrobek,kg:kg,
               spotreby:sp,masiroval:String(ED.masiroval).trim(),autor:String(ED.autor).trim(),poznamka:String(ED.poznamka).trim(),ingredience:ing};
-    const btn='#overlay .foot .btn';busy(btn,true);
+    const btn=OKNO;busy(btn,true);
     try{await ulozMichani(nb);}
     catch(e){busy(btn,false);showErr('ed-err',chyba(e));return;}   // okno zůstane otevřené, nic se neztratí
     const zmen=[];
-    ing.forEach(i=>{if(i.datum&&SDAT[i.name]!==i.datum){SDAT[i.name]=i.datum;zmen.push(i.name);}});
+    // datum suroviny se stane novým výchozím v Surovinách: u nového míchání každé zadané, u úpravy jen to, které se teď změnilo
+    const puv=prazdny();if(old)(old.ingredience||[]).forEach(i=>{puv[i.name]=i.datum||'';});
+    ing.forEach(i=>{if(!i.datum||SDAT[i.name]===i.datum||(old&&puv[i.name]===i.datum))return;SDAT[i.name]=i.datum;zmen.push(i.name);});
     ulozSuroviny(zmen).catch(e=>toast('⚠ Míchání uloženo, ale data surovin ne: '+chyba(e)));
     const bi=BATCHES.findIndex(b=>b.id===nb.id);
     if(bi>=0)BATCHES[bi]=nb;else BATCHES.push(nb);
@@ -1240,8 +1342,8 @@ window.A={
   },
   async edDel(){
     if(!confirm('Opravdu smazat toto míchání? Z výkazu zmizí, v historii změn zůstane.'))return;
-    const id=ED.id;
-    try{await smazMichani(id);}catch(e){showErr('ed-err',chyba(e));return;}
+    const id=ED.id;busy(OKNO,true);
+    try{await smazMichani(id);}catch(e){busy(OKNO,false);showErr('ed-err',chyba(e));return;}
     BATCHES=BATCHES.filter(b=>b.id!==id);closeOverlay();render();toast('Míchání bylo smazáno.');
   },
 
@@ -1260,14 +1362,14 @@ window.A={
     rd.onload=()=>{
       inp.value='';
       let d;try{d=JSON.parse(rd.result);}catch(e){toast('⚠ Soubor se nepodařilo přečíst.');return;}
-      const list=d&&d.receptury;
-      const ok=Array.isArray(list)&&list.length&&list.every(q=>q&&typeof q.name==='string'&&q.name&&GROUPS[q.skupina]&&Array.isArray(q.vyrobky)&&(Array.isArray(q.ingredience)||q.ingByVyr));
+      const src=d&&d.receptury,list=cisteRecs(src);   // každá receptura se srovná do známého tvaru; poškozený soubor se odmítne celý
+      const ok=Array.isArray(src)&&list.length&&list.length===src.length&&src.every(q=>q&&ma(GROUPS,q.skupina)&&Array.isArray(q.vyrobky)&&(Array.isArray(q.ingredience)||q.ingByVyr));
       if(!ok){toast('⚠ Soubor neobsahuje správné receptury.');return;}
       if(!confirm('Načíst '+list.length+' receptur ze souboru? Stávající receptury se přepíšou. Už uložená míchání zůstanou beze změny.'))return;
       needAuth(async()=>{
         const bR=RECS,bF=FAV;
-        RECS=list.map(q=>{q.ingredience=q.ingredience||[];q.fixKgs=q.fixKgs||[];return q;});
-        FAV=Array.isArray(d.oblibene)?d.oblibene:FAV;
+        RECS=list;
+        FAV=Array.isArray(d.oblibene)?texty(d.oblibene):FAV;
         try{await saveRecs();await saveFav();}catch(e){RECS=bR;FAV=bF;render();toast('⚠ '+chyba(e));return;}
         render();toast('✓ Receptury načteny ('+RECS.length+').');
       });
@@ -1343,10 +1445,15 @@ window.A={
     };
     let ing=[],ingBy=null;
     const vy=RE.vyrobky.map(x=>x.trim());
+    const vyN=vy.filter(Boolean);
+    if(new Set(vyN.map(v=>v.toLowerCase())).size!==vyN.length)errs.push('Dva výrobky mají stejný název.');
     if(RE.per){
       ingBy={};
       vy.forEach((v,k)=>{if(!v){errs.push('Výrobek č. '+(k+1)+' nemá název.');return;}ingBy[v]=parseIngs(RE.maps[k]||[],v+': ');});
     }else ing=parseIngs(RE.ing,'');
+    const maSul=l=>l.some(i=>FIXMAP[normName(i.name)]==='sul');
+    if(!errs.length&&parseNum(RE.solNeso)>0&&!(ingBy?Object.keys(ingBy).every(k=>maSul(ingBy[k])):maSul(ing)))
+      errs.push('Je vyplněná „Sůl pro nesolenou surovinu“, ale mezi surovinami chybí Jedlá sůl – zaškrtnutí „Nesolená surovina“ by pak nic nezměnilo. Přidej sůl, nebo pole vymaž.');
     if(errs.length){showErr('re-err',errs.join(' '));return;}
     const vyr=RE.vyrobky.map(s=>s.trim()).filter(Boolean);
     if(!vyr.length)vyr.push(name);
@@ -1357,7 +1464,8 @@ window.A={
     const nR=RECS.slice();let nF=FAV;
     if(RE.orig===null)nR.push(rec);
     else{
-      nR[nR.findIndex(r=>r.name===RE.orig)]=rec;
+      const ix=nR.findIndex(r=>r.name===RE.orig);
+      if(ix>=0)nR[ix]=rec;else nR.push(rec);   // recepturu mezitím někdo jinde smazal nebo přejmenoval → uložit jako novou, úprava se neztratí
       if(name!==RE.orig)nF=FAV.map(n=>n===RE.orig?name:n);
     }
     ulozRecFav(nR,nF,'re-err','✓ Receptura uložena.');
@@ -1371,9 +1479,9 @@ window.A={
 async function ulozRecFav(nR,nF,errId,ok){
   const bR=RECS,bF=FAV,favZmena=JSON.stringify(nF)!==JSON.stringify(FAV);
   RECS=nR;FAV=nF;
-  busy('#overlay .foot .btn',true);
+  busy(OKNO,true);
   try{await saveRecs();if(favZmena)await saveFav();}
-  catch(e){RECS=bR;FAV=bF;busy('#overlay .foot .btn',false);showErr(errId,chyba(e));return;}
+  catch(e){RECS=bR;FAV=bF;busy(OKNO,false);showErr(errId,chyba(e));return;}
   closeOverlay();render();toast(ok);
 }
 
@@ -1382,31 +1490,36 @@ async function importStara(text){
   let d;try{d=JSON.parse(text);}catch(e){toast('⚠ Soubor se nepodařilo přečíst.');return;}
   const s=d&&d.data;
   if(!d||d.app!=='masirovani-stara-data'||!s){toast('⚠ Tohle není soubor se starými daty masírování.');return;}
-  const fixIng=list=>(list||[]).forEach(i=>{if(NAME_FIX[i.name])i.name=NAME_FIX[i.name];});
+  const fixIng=list=>(Array.isArray(list)?list:[]).forEach(i=>{if(i&&ma(NAME_FIX,i.name))i.name=NAME_FIX[i.name];});
   let varky=Array.isArray(s.mas2_varky)?s.mas2_varky:null;
   if(!varky&&Array.isArray(s.mas_zaznamy)){   // úplně stará verze appky
-    varky=s.mas_zaznamy.map(z=>{const rec=RECS.find(r=>r.name===z.receptura);return {
-      id:(z.id||Date.now())*1000,datum:z.datum,skupina:rec?rec.skupina:'ostatni',receptura:z.receptura,vyrobek:z.vyrobek,kg:z.kg,
+    varky=s.mas_zaznamy.filter(z=>z&&typeof z==='object').map((z,zi)=>{const rec=RECS.find(r=>r.name===z.receptura);return {
+      id:z.id?Number(z.id)*1000:Date.now()*1000+zi,datum:z.datum,skupina:rec?rec.skupina:'ostatni',receptura:z.receptura,vyrobek:z.vyrobek,kg:z.kg,
       spotreby:(z.spotreby&&z.spotreby.length)?z.spotreby:(z.spotreba?[z.spotreba]:[]),masiroval:z.masiroval||'',autor:z.autor||'',poznamka:z.poznamka||'',
-      ingredience:(z.ingredience||[]).map(i=>({name:i.name,unit:i.unit,mnozstvi:i.mnozstvi,datum:i.datumSuroviny||'',noDate:!!i.noDate||i.name==='Voda'}))};});
+      ingredience:(Array.isArray(z.ingredience)?z.ingredience:[]).filter(i=>i&&typeof i==='object').map(i=>({name:i.name,unit:i.unit,mnozstvi:i.mnozstvi,datum:i.datumSuroviny||'',noDate:!!i.noDate||i.name==='Voda'}))};});
   }
-  varky=(varky||[]).filter(b=>b&&b.id&&b.datum&&b.receptura);
+  varky=(varky||[]).filter(b=>b&&typeof b==='object'&&b.id&&b.datum&&b.receptura);
   varky.forEach(b=>fixIng(b.ingredience));
-  const recs=Array.isArray(s.mas2_receptury)&&s.mas2_receptury.length?s.mas2_receptury:null;
-  if(recs)recs.forEach(q=>{fixIng(q.ingredience);if(q.ingByVyr)Object.keys(q.ingByVyr).forEach(k=>fixIng(q.ingByVyr[k]));q.ingredience=q.ingredience||[];q.fixKgs=q.fixKgs||[];if(q.podskupina===undefined)q.podskupina='';});
-  const sdat={};Object.keys(s.mas_suroviny_datumy||{}).forEach(k=>{const v=s.mas_suroviny_datumy[k];if(v)sdat[NAME_FIX[k]||k]=v;});
-  const nove=varky.filter(b=>!BATCHES.some(x=>x.id===Number(b.id))).length;
-  if(!confirm('Ve souboru je '+varky.length+' míchání (z toho '+nove+' nových), '+Object.keys(sdat).length+' dat surovin'+(recs?' a '+recs.length+' receptur – stávající receptury se přepíšou':'')+'.\n\nNačíst?'))return;
+  // každé míchání se srovná do známého tvaru; co nemá platné číslo, datum, kg nebo výrobek, se nepřevede
+  const rows=varky.map(b=>batchToRow(rowToBatch(b))).filter(r=>isFinite(r.id)&&r.id>0&&jeDatum(r.datum)&&r.kg>0&&r.vyrobek&&r.receptura);
+  const recs0=Array.isArray(s.mas2_receptury)&&s.mas2_receptury.length?s.mas2_receptury:null;
+  if(recs0)recs0.forEach(q=>{if(!q||typeof q!=='object')return;fixIng(q.ingredience);if(q.ingByVyr&&typeof q.ingByVyr==='object')Object.keys(q.ingByVyr).forEach(k=>fixIng(q.ingByVyr[k]));});
+  const recs=recs0?cisteRecs(recs0):null;
+  if(recs0&&!recs.length){toast('⚠ Receptury v souboru nejsou čitelné – nic se nenahrálo.');return;}
+  const sdat=prazdny(),sd=s.mas_suroviny_datumy&&typeof s.mas_suroviny_datumy==='object'?s.mas_suroviny_datumy:{};
+  Object.keys(sd).forEach(k=>{const n=ma(NAME_FIX,k)?NAME_FIX[k]:k;if(jeDatum(sd[k])&&!SDAT[n])sdat[n]=sd[k];});   // jen tam, kde online žádné datum není
+  const nove=rows.filter(b=>!BATCHES.some(x=>x.id===b.id)).length,nSd=Object.keys(sdat).length;
+  if(!confirm('V souboru je '+rows.length+' míchání, z toho '+nove+' nových. Míchání, která už online jsou, zůstanou beze změny.\n'+nSd+' dat surovin se doplní tam, kde online žádné datum není.'+(recs?'\n'+recs.length+' receptur – stávající receptury se přepíšou.':'')+'\n\nNačíst?'))return;
   toast('Nahrávám…');
   try{
-    const rows=varky.map(b=>batchToRow(Object.assign({},b,{id:Number(b.id),kg:Number(b.kg)})));
-    for(let i=0;i<rows.length;i+=500){const r=await sb.from('michani').upsert(rows.slice(i,i+500));if(r.error)throw r.error;}
+    // jen přidává: záznam se stejným číslem, který už online je, se nepřepíše
+    for(let i=0;i<rows.length;i+=500)await app(sb.from('michani').upsert(rows.slice(i,i+500),{onConflict:'id',ignoreDuplicates:true}));
     Object.keys(sdat).forEach(k=>{SDAT[k]=sdat[k];});
     await ulozSuroviny(Object.keys(sdat));
-    if(recs){RECS=recs;await saveRecs();if(Array.isArray(s.mas_oblibene)){FAV=s.mas_oblibene;await saveFav();}}
+    if(recs){RECS=recs;await saveRecs();if(Array.isArray(s.mas_oblibene)){FAV=texty(s.mas_oblibene);await saveFav();}}
     await nactiVse();
   }catch(e){toast('⚠ '+chyba(e));try{await nactiVse();}catch(_){}render();return;}
-  render();toast('✓ Převedeno: '+varky.length+' míchání'+(recs?', '+recs.length+' receptur':'')+'.');
+  render();toast('✓ Převedeno: '+nove+' nových míchání'+(recs?', '+recs.length+' receptur':'')+'.');
 }
 
 let rt=null;
@@ -1453,7 +1566,7 @@ function dpOpen(inp){
     if(e.target===el)dpClose();
   });
 }
-function dpIx(id){const c=DP.el.querySelector('#'+id);return Math.round(c.scrollTop/DP_H);}
+function dpIx(id){const c=DP.el.querySelector('#'+id);return Math.max(0,Math.round(c.scrollTop/DP_H));}
 function dpValue(){
   const y=DP.years[Math.min(DP.years.length-1,dpIx('dp-y'))],m=Math.min(11,dpIx('dp-m'))+1;
   const max=new Date(y,m,0).getDate(),d=Math.min(max,dpIx('dp-d')+1);
