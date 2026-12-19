@@ -9,13 +9,13 @@ let MASIROVAL=[],AUTORI=[];   // jména se načítají z databáze (nastaveni �
 const minExtra=g=>g==='stripsy'?5:SHEET;
 const FIXED=[
   {key:'voda',label:'voda v litrech'},
-  {key:'sul',label:'sůl kuchyňská'},
+  {key:'sul',label:'jedlá sůl'},
   {key:'n25',label:'nástřik 25%'},
   {key:'n30',label:'nástřik 30%'},
   {key:'danine',label:'danine'},
   {key:'olej',label:'rostlinný olej'}
 ];
-const FIXMAP={'voda':'voda','sůl kuchyňská':'sul','nástřik 25%':'n25','nástřik 30%':'n30','danine':'danine','olej rostlinný':'olej','rostlinný olej':'olej','final 30%':'n30'};
+const FIXMAP={'voda':'voda','jedlá sůl':'sul','sůl kuchyňská':'sul',   /* starý název zůstává kvůli dřívějším mícháním */ 'nástřik 25%':'n25','nástřik 30%':'n30','danine':'danine','olej rostlinný':'olej','rostlinný olej':'olej','final 30%':'n30'};
 const HIDE_STRIPSY=['sul','n25','danine','olej'];
 
 /* ================= pomocné funkce ================= */
@@ -234,7 +234,7 @@ function gridHTML(slots,nExtra,mode,group){
 
 // karta = jedno míchání (sloupec tiskopisu); jen použité suroviny, vždy v pořadí voda, sůl, nástřiky, danine, olej, další;
 // řádky mají ve všech kartách stejnou výšku
-const FIX_KRATKE={voda:'voda',sul:'sůl',n25:'nástřik 25%',n30:'nástřik 30%',danine:'danine',olej:'olej'};
+const FIX_KRATKE={voda:'voda',sul:'jedlá sůl',n25:'nástřik 25%',n30:'nástřik 30%',danine:'danine',olej:'olej'};
 function mRow(label,i,isVoda){
   if(!i)return `<span class="mc-row off"><span class="mc-l"><span class="mc-n">${esc(label)}</span></span><span class="mc-v"><b>–</b></span></span>`;
   // vlevo název suroviny a pod ním její datum spotřeby (když je zadané), vpravo množství
