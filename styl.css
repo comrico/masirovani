@@ -267,6 +267,21 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
 @media (max-width:640px){.grid2,.grid3,.groups{grid-template-columns:1fr}.surrow{flex-wrap:wrap}.dwrap{flex:1}.daybar input[type=date]{width:200px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
+/* rolovací výběr data (jen tablet) */
+.dpick{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px}
+.dpbox{background:var(--surf);border-radius:var(--r);width:min(560px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;gap:16px}
+.dphead b{display:block;font-family:var(--head);font-size:26px;font-weight:700}
+.dphead small{display:block;font-size:17px;color:var(--muted);margin-top:2px}
+.dpwheels{position:relative;display:grid;grid-template-columns:1fr 1.6fr 1.1fr;gap:8px;height:280px}
+.dpband{position:absolute;left:0;right:0;top:112px;height:56px;background:var(--pri-soft);border-radius:var(--rs);pointer-events:none}
+.dpcol{position:relative;overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;
+  -webkit-mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent)}
+.dpcol::-webkit-scrollbar{display:none}
+.dpi{height:56px;display:flex;align-items:center;justify-content:center;scroll-snap-align:start;font-size:24px;font-weight:600;color:var(--muted);user-select:none;-webkit-user-select:none}
+.dpi.on{color:var(--pri);font-weight:800;font-size:26px}
+.dpfoot{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
+.dpfoot [data-a=x]{margin-right:auto}
+
 /* ===== POČÍTAČ (ovládání myší): kompaktní, dobře čitelný vzhled. Tablet (prst) zůstává velký. ===== */
 @media (hover:hover) and (pointer:fine){
   :root{--r:16px;--rs:10px;--addw:130px}

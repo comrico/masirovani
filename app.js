@@ -1124,5 +1124,73 @@ window.addEventListener('resize',function(){
   clearTimeout(rt);
   rt=setTimeout(()=>{if(S.tab==='tiskopis'&&$('#overlay').style.display==='none')render();},150);
 });
+/* ================= tablet: rolovací výběr data (den – měsíc – rok) =================
+   Jen u dotyku (ne myš), jen v okně míchání a v Surovinách. Nativní výběr se nepustí,
+   hodnota se zapíše do původního pole a vyvolá jeho input/change – logika appky zůstává stejná. */
+const MES_JM=['leden','únor','březen','duben','květen','červen','červenec','srpen','září','říjen','listopad','prosinec'];
+const DP_H=56;   // výška jedné položky v kolečku
+let DP=null;
+function dpCil(t){
+  if(MYS.matches||DP)return null;
+  const inp=t&&t.closest&&t.closest('input[type=date]');
+  return inp&&inp.closest('#overlay,.surlist')?inp:null;
+}
+function dpCol(id,items,sel){
+  return `<div class="dpcol" id="${id}" tabindex="-1">${'<div class="dpi"></div>'.repeat(2)}${items.map((t,i)=>`<div class="dpi${i===sel?' on':''}" data-i="${i}">${t}</div>`).join('')}${'<div class="dpi"></div>'.repeat(2)}</div>`;
+}
+function dpOpen(inp){
+  const t=todayStr(),v=/^\d{4}-\d{2}-\d{2}$/.test(inp.value)?inp.value:t;
+  const y=+v.slice(0,4),m=+v.slice(5,7),d=+v.slice(8,10),ty=+t.slice(0,4);
+  const y0=Math.min(y,ty-2),years=[];for(let k=y0;k<=Math.max(y,ty+6);k++)years.push(k);
+  const days=[];for(let k=1;k<=31;k++)days.push(k+'.');
+  const lab=inp.getAttribute('aria-label')||(inp.id&&document.querySelector('label[for="'+inp.id+'"]')?.textContent)||'Datum';
+  const el=document.createElement('div');el.className='dpick';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Výběr data');
+  el.innerHTML=`<div class="dpbox"><div class="dphead"><b>Vyber datum</b><small>${esc(lab.replace(/\s*\*.*$/,''))}</small></div>
+    <div class="dpwheels"><div class="dpband"></div>${dpCol('dp-d',days,d-1)}${dpCol('dp-m',MES_JM,m-1)}${dpCol('dp-y',years,years.indexOf(y))}</div>
+    <div class="dpfoot"><button type="button" class="btn out" data-a="x">${ic('x')}Zrušit</button>${inp.closest('#ed-datum')||inp.id==='ed-datum'?'':`<button type="button" class="btn out" data-a="c">Vymazat</button>`}<button type="button" class="btn" data-a="ok">${ic('save')}Hotovo</button></div></div>`;
+  document.body.appendChild(el);
+  DP={el:el,inp:inp,years:years};
+  const cols=[...el.querySelectorAll('.dpcol')];
+  [d-1,m-1,years.indexOf(y)].forEach((ix,k)=>{cols[k].scrollTop=ix*DP_H;});
+  cols.forEach(c=>{
+    let tm=0;
+    c.addEventListener('scroll',()=>{const ix=Math.round(c.scrollTop/DP_H);c.querySelectorAll('.dpi[data-i]').forEach(x=>x.classList.toggle('on',+x.dataset.i===ix));clearTimeout(tm);tm=setTimeout(dpClamp,140);},{passive:true});
+    c.addEventListener('click',e=>{const it=e.target.closest('.dpi[data-i]');if(it)c.scrollTo({top:+it.dataset.i*DP_H,behavior:'smooth'});});
+  });
+  el.addEventListener('click',e=>{
+    const b=e.target.closest('button[data-a]');
+    if(b){const a=b.dataset.a;if(a==='ok')dpSet(dpValue());else if(a==='c')dpSet('');else dpClose();return;}
+    if(e.target===el)dpClose();
+  });
+}
+function dpIx(id){const c=DP.el.querySelector('#'+id);return Math.round(c.scrollTop/DP_H);}
+function dpValue(){
+  const y=DP.years[Math.min(DP.years.length-1,dpIx('dp-y'))],m=Math.min(11,dpIx('dp-m'))+1;
+  const max=new Date(y,m,0).getDate(),d=Math.min(max,dpIx('dp-d')+1);
+  return y+'-'+String(m).padStart(2,'0')+'-'+String(d).padStart(2,'0');
+}
+function dpClamp(){   // 31. v měsíci, který má méně dní → posune na poslední den
+  if(!DP)return;
+  const v=dpValue(),d=+v.slice(8,10),c=DP.el.querySelector('#dp-d');
+  if(dpIx('dp-d')+1>d)c.scrollTo({top:(d-1)*DP_H,behavior:'smooth'});
+}
+function dpSet(v){
+  const inp=DP.inp;dpClose();
+  inp.value=v;
+  inp.dispatchEvent(new Event('input',{bubbles:true}));
+  inp.dispatchEvent(new Event('change',{bubbles:true}));
+}
+function dpClose(){if(!DP)return;DP.el.remove();DP=null;}
+// klepnutí prstem: zrušit nativní výběr (touchend bez posunu), myší v napodobeném tabletu: mousedown + click
+let dpTouch=null;
+document.addEventListener('touchstart',e=>{const inp=dpCil(e.target);dpTouch=inp?{inp:inp,x:e.touches[0].clientX,y:e.touches[0].clientY}:null;},{passive:true});
+document.addEventListener('touchend',e=>{
+  if(!dpTouch)return;const t=e.changedTouches[0],o=dpTouch;dpTouch=null;
+  if(Math.abs(t.clientX-o.x)>10||Math.abs(t.clientY-o.y)>10)return;   // to bylo posouvání stránky
+  e.preventDefault();o.inp.blur();dpOpen(o.inp);
+},{passive:false});
+document.addEventListener('mousedown',e=>{if(dpCil(e.target))e.preventDefault();},true);
+document.addEventListener('click',e=>{const inp=dpCil(e.target);if(inp){e.preventDefault();dpOpen(inp);}},true);
+document.addEventListener('keydown',e=>{if(DP&&e.key==='Escape'){e.stopPropagation();dpClose();}},true);
 start();
 })();
