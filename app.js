@@ -496,7 +496,19 @@ function render(){
   $('.top').hidden=S.tab==='tiskopis';   // na Tiskopisu bez nadpisu – obsah začíná hned nahoře
   $('#view').innerHTML=S.tab==='tiskopis'?viewTisk():(S.tab==='historie'?viewHist():(S.tab==='suroviny'?viewSur():viewNast()));
   renderPrint();
+  if(S.tab==='tiskopis')fitCards();
   window.scrollTo(0,y);
+}
+// počítač: karty míchání dorostou až ke spodku obrazovky, řádky se rovnoměrně roztáhnou (46–80 px)
+function fitCards(){
+  const cards=document.querySelector('.cards'),card=cards&&cards.querySelector('.mcard');
+  if(!card||!MYS.matches)return;
+  const rows=card.querySelectorAll('.mc-row');if(!rows.length)return;
+  const h0=rows[0].getBoundingClientRect().height,H=card.getBoundingClientRect().height;
+  const tot=document.querySelector('.tot'),pod=(tot?tot.offsetHeight+16:0)+28;
+  const volno=window.innerHeight-(cards.getBoundingClientRect().top+window.scrollY)-pod;
+  const h=Math.max(46,Math.min(80,h0+(volno-H)/rows.length));
+  cards.style.setProperty('--rowh',Math.floor(h)+'px');
 }
 
 /* ================= přihlášení: heslo do appky (každý den) + heslo do Nastavení ================= */

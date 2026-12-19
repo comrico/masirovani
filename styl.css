@@ -313,19 +313,19 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
   .addtile{font-size:17px;border-width:2px;gap:8px;min-height:96px}
   .addtile svg{width:32px;height:32px}
   .addtile small{font-size:13px}
-  .mc-head{height:116px;padding:12px 14px 0;gap:4px}
+  .mc-head{height:128px;padding:14px 14px 0;gap:4px}
   .mc-num{font-size:12px;letter-spacing:.6px}
   .mc-kg{font-size:23px}
   .mc-kg small{font-size:14px}
   .mc-vyr{font-size:16px}
   .mc-pozn{font-size:13px}
-  .mc-sp{height:46px;padding:4px 14px 0;font-size:13px}
+  .mc-sp{height:52px;padding:6px 14px 0;font-size:13px}
   .mc-rows{padding:0 14px 6px}
-  .mc-row{height:46px;padding-top:6px}
+  .mc-row{height:var(--rowh,56px);padding-top:9px}
   .mc-n,.mc-d{font-size:13px}
   .mc-v b{font-size:16px}
   .mc-v small{font-size:12px}
-  .mc-foot{padding:10px 14px;gap:10px}
+  .mc-foot{padding:13px 14px;gap:10px}
   .mc-foot b{font-size:15px}
   .mc-foot small{font-size:12px}
   .tot{font-size:15px}
