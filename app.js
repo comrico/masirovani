@@ -106,7 +106,7 @@ const sb=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-appka',persi
 const sbA=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-nastaveni',persistSession:false,autoRefreshToken:true}});
 
 function ingsFor(rec,vyr){return rec.ingByVyr?(rec.ingByVyr[vyr]||[]):rec.ingredience;}
-let RECS=[],FAV=[],SDAT={},SPOR={},BATCHES=[];
+let RECS=[],FAV=[],SDAT={},SPOR={},BATCHES=[],SUR=null;   // SUR = uložený seznam surovin (Nastavení → Seznam surovin)
 let READY=false,CEKA=false,ZIVE=false;
 const NAME_FIX={'30%':'Nástřik 30%','Final 30%':'Nástřik 30%','Nástřík 30%':'Nástřik 30%'};
 
@@ -129,6 +129,7 @@ async function nactiVse(){
   RECS=Array.isArray(m.receptury)?m.receptury:[];
   FAV=Array.isArray(m.oblibene)?m.oblibene:[];
   const lide=m.lide||{};MASIROVAL=lide.masiroval||[];AUTORI=lide.autori||[];
+  SUR=Array.isArray(m.suroviny)?m.suroviny:null;
   const s=await sb.from('suroviny_datumy').select('nazev,datum,poradi');if(s.error)throw s.error;
   SDAT={};SPOR={};s.data.forEach(r=>{if(r.datum)SDAT[r.nazev]=r.datum;if(r.poradi!=null)SPOR[r.nazev]=r.poradi;});
 }
@@ -175,6 +176,7 @@ function zive(){
       const r=p.new;if(!r)return;
       if(r.klic==='receptury')RECS=r.data;else if(r.klic==='oblibene')FAV=r.data;
       else if(r.klic==='lide'){MASIROVAL=r.data.masiroval||[];AUTORI=r.data.autori||[];}
+      else if(r.klic==='suroviny')SUR=Array.isArray(r.data)?r.data:null;
       prekresli();
     })
     .subscribe();
@@ -197,7 +199,7 @@ function calcQty(ing,kg){
 }
 
 /* ================= stav ================= */
-const S={tab:'tiskopis',day:todayStr(),group:'ostatni',start:0,hist:{rec:'',off:0,sel:'',day:''}};
+const S={nast:'receptury',tab:'tiskopis',day:todayStr(),group:'ostatni',start:0,hist:{rec:'',off:0,sel:'',day:''}};
 let ED=null,RE=null;
 
 /* ================= tiskopis ================= */
@@ -368,12 +370,8 @@ function viewHist(){
 /* ================= suroviny ================= */
 let SURL=[];
 function viewSur(){
-  const info={};   // název -> {withDate:bool}
-  RECS.forEach(q=>{
-    const lists=q.ingByVyr?Object.keys(q.ingByVyr).map(k=>q.ingByVyr[k]):[q.ingredience];
-    lists.forEach(l=>l.forEach(i=>{const o=info[i.name]||(info[i.name]={dated:false});if(!i.noDate)o.dated=true;}));
-  });
-  Object.keys(SDAT).forEach(n=>{if(!info[n])info[n]={dated:true};});
+  const info={};   // název -> {dated:bool}; všechny suroviny ze seznamu kromě těch „bez data spotřeby“
+  surList().forEach(x=>{info[x.name]={dated:!x.noDate};});
   const last={};
   BATCHES.slice().sort((a,b)=>a.datum<b.datum?-1:1).forEach(b=>(b.ingredience||[]).forEach(i=>{if(i.datum&&!i.noDate)last[i.name]={d:b.datum,r:b.receptura};}));
   SURL=Object.keys(info).filter(n=>info[n].dated).map(n=>({n:n,d:SDAT[n]||'',l:last[n]}));
@@ -443,6 +441,99 @@ function dragStart(e,grip){
 }
 document.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('.surrow .grip');if(g)dragStart(e,g);});
 
+/* ================= seznam surovin =================
+   Uložený seznam (nastaveni.suroviny) + cokoli, co je v recepturách nebo v datech spotřeby a v seznamu zatím chybí.
+   Dokud ho nikdo v Nastavení neuloží, sestaví se celý sám z receptur – nic se nemusí přepisovat ručně. */
+function recLists(q){return q.ingByVyr?Object.keys(q.ingByVyr).map(k=>q.ingByVyr[k]||[]):[q.ingredience||[]];}
+function surList(){
+  const out=[],seen={};
+  const add=(n,u,nd)=>{const k=normName(n||'');if(!k||seen[k])return;seen[k]=1;out.push({name:n,unit:u==='l'?'l':'kg',noDate:!!nd});};
+  (SUR||[]).forEach(x=>add(x.name,x.unit,x.noDate));
+  RECS.forEach(q=>recLists(q).forEach(l=>l.forEach(i=>add(i.name,i.unit,i.noDate))));
+  Object.keys(SDAT).forEach(n=>add(n,'kg',false));
+  return out;
+}
+const surFind=n=>surList().find(x=>normName(x.name)===normName(n));
+const surUse=n=>RECS.filter(q=>recLists(q).some(l=>l.some(i=>i.name===n))).length;
+let SZL=[],SZ=null;
+function nastTabs(){
+  return `<div class="subtabs" role="tablist">${[['receptury','Receptury'],['suroviny','Seznam surovin']].map(t=>
+    `<button type="button" class="stab" role="tab" aria-selected="${S.nast===t[0]}" onclick="A.nastTab('${t[0]}')">${t[1]}</button>`).join('')}</div>`;
+}
+function viewSeznam(){
+  SZL=surList().sort((a,b)=>a.name.localeCompare(b.name,'cs'));
+  let h=`<div class="card"><div class="cardhead"><h2>Seznam surovin</h2><button type="button" class="btn" onclick="A.szNew()">${ic('plus')}Přidat surovinu</button></div>
+    <p class="hint">Všechny suroviny. Z tohoto seznamu se vybírá v recepturách a podle něj se plní záložka Suroviny. Klepnutím surovinu upravíš – přejmenování a změna jednotky se propíšou do receptur i do data spotřeby. Už uložená míchání zůstanou, jak byla zapsaná.</p>
+    <div class="szlist">`;
+  SZL.forEach((x,i)=>{const u=surUse(x.name);
+    h+=`<button type="button" class="szrow" onclick="A.szEdit(${i})"><span class="szn"><b>${esc(x.name)}</b><small>${x.noDate?'bez data spotřeby · ':''}${u?'v '+u+' '+(u===1?'receptuře':'recepturách'):'zatím v žádné receptuře'}</small></span><span class="szu">${x.unit==='l'?'litry':'kg'}</span></button>`;});
+  return h+(SZL.length?'':'<div class="empty">Zatím žádné suroviny.</div>')+'</div></div>';
+}
+function szHTML(){
+  const pevna=SZ.orig&&FIXMAP[normName(SZ.orig)],u=SZ.orig?surUse(SZ.orig):0;
+  return `<div class="panel small"><div class="ph"><h2>${SZ.orig?'Surovina':'Nová surovina'}</h2>${SZ.orig?`<span class="sub">${esc(SZ.orig)}</span>`:''}${xBtn('A.edClose()','Zavřít')}</div><div class="body">
+  <div id="sz-err" class="err" style="display:none"></div>
+  <div class="fld"><label for="sz-name">Název *</label><input type="text" id="sz-name" value="${esc(SZ.name)}"${pevna?' disabled':''} onkeydown="if(event.key==='Enter')A.szSave()">
+    ${pevna?'<div class="hint">Tahle surovina má na tiskopisu pevný řádek, proto se nedá přejmenovat.</div>':''}</div>
+  <div class="fld"><label for="sz-unit">Jednotka</label><select id="sz-unit"><option value="kg"${SZ.unit!=='l'?' selected':''}>kilogramy (kg)</option><option value="l"${SZ.unit==='l'?' selected':''}>litry (l)</option></select></div>
+  <label class="chk"><input type="checkbox" id="sz-nd"${SZ.noDate?' checked':''}>Bez data spotřeby (jako voda) – nebude v záložce Suroviny a u míchání se k ní datum nezadává</label>
+  ${u?`<p class="hint">Je v ${u} ${u===1?'receptuře':'recepturách'}, změna se propíše do všech.</p>`:''}
+  </div><div class="foot"><button type="button" class="btn" onclick="A.szSave()">${ic('save')}Uložit surovinu</button><span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
+}
+async function szSave2(){
+  const pevna=SZ.orig&&FIXMAP[normName(SZ.orig)];
+  const name=pevna?SZ.orig:$('#sz-name').value.trim().replace(/\s+/g,' '),unit=$('#sz-unit').value==='l'?'l':'kg',nd=$('#sz-nd').checked;
+  if(!name){showErr('sz-err','Vyplň název suroviny.');return;}
+  const L=surList(),old=SZ.orig;
+  if(L.some(x=>normName(x.name)===normName(name)&&x.name!==old)){showErr('sz-err','Surovina „'+name+'“ už v seznamu je.');return;}
+  const nL=L.map(x=>x.name===old?{name:name,unit:unit,noDate:nd}:x);
+  if(!old)nL.push({name:name,unit:unit,noDate:nd});
+  // propsat do receptur (název, jednotka, bez data)
+  const nR=clone(RECS);let vRec=0;
+  if(old)nR.forEach(q=>{let z=false;recLists(q).forEach(l=>l.forEach(i=>{if(i.name===old){i.name=name;i.unit=unit;if(nd)i.noDate=true;else delete i.noDate;z=true;}}));if(z)vRec++;});
+  const bS=SUR,bR=RECS;
+  busy('#overlay .foot .btn',true);
+  try{
+    if(vRec){RECS=nR;await saveRecs();}
+    SUR=nL;await ulozNastaveni('suroviny',nL);
+    if(old&&name!==old&&(SDAT[old]||SPOR[old]!=null)){   // datum spotřeby a pořadí přejdou na nový název
+      const r=await sb.from('suroviny_datumy').upsert([{nazev:name,datum:SDAT[old]||null,poradi:SPOR[old]!=null?SPOR[old]:null},{nazev:old,datum:null,poradi:null}]);
+      if(r.error)throw r.error;
+      if(SDAT[old]){SDAT[name]=SDAT[old];delete SDAT[old];}
+      if(SPOR[old]!=null){SPOR[name]=SPOR[old];delete SPOR[old];}
+    }
+  }catch(e){SUR=bS;RECS=bR;busy('#overlay .foot .btn',false);showErr('sz-err',chyba(e));return;}
+  closeOverlay();render();
+  toast('✓ Surovina uložena.'+(vRec?' Změněno i v '+vRec+' '+(vRec===1?'receptuře':'recepturách')+'.':''));
+}
+// výběr suroviny do receptury: okno se seznamem a hledáním
+const bezDiak=s=>normName(s).normalize('NFD').replace(/[\u0300-\u036f]/g,'');
+let SP=null;
+function spOpen(){
+  const have=RE.ing.map(x=>normName(x.name));
+  const L=surList().sort((a,b)=>a.name.localeCompare(b.name,'cs'));
+  const el=document.createElement('div');el.className='dpick';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Výběr suroviny');
+  el.innerHTML=`<div class="dpbox spbox"><div class="dphead"><b>Přidat surovinu</b><small>Klepni na surovinu ze seznamu. Chybí? Přidej ji v Nastavení → Seznam surovin.</small></div>
+    <input type="text" id="sp-q" placeholder="Hledat surovinu…" aria-label="Hledat surovinu" autocomplete="off">
+    <div class="splist2">${L.map(x=>{const m=have.indexOf(normName(x.name))>=0;
+      return `<button type="button" class="spi" data-n="${esc(x.name)}" data-q="${esc(bezDiak(x.name))}"${m?' disabled':''}><b>${esc(x.name)}</b><span>${m?'už je v receptuře':(x.unit==='l'?'litry':'kg')}</span></button>`;}).join('')}
+      <div class="hint sp-nic" style="display:none">Nic nenalezeno.</div></div>
+    <div class="dpfoot"><button type="button" class="btn out" data-a="x">${ic('x')}Zavřít</button></div></div>`;
+  document.body.appendChild(el);SP=el;
+  const q=el.querySelector('#sp-q');
+  q.addEventListener('input',()=>{const t=bezDiak(q.value);let n=0;el.querySelectorAll('.spi').forEach(b=>{const ok=!t||b.dataset.q.indexOf(t)>=0;b.style.display=ok?'':'none';if(ok)n++;});el.querySelector('.sp-nic').style.display=n?'none':'';});
+  el.addEventListener('click',e=>{
+    const b=e.target.closest('.spi');
+    if(b&&!b.disabled){const x=surFind(b.dataset.n);spClose();
+      RE.ing.push({name:x.name,unit:x.unit,per100:'',fix:{},noDate:x.noDate});$('#re-ing').innerHTML=reIngHTML();
+      const inp=document.querySelectorAll('#re-ing tbody tr:last-child input[type=text]')[0];if(inp)inp.focus();return;}
+    if(e.target.closest('[data-a=x]')||e.target===el)spClose();
+  });
+  if(MYS.matches)setTimeout(()=>q.focus(),30);
+}
+function spClose(){if(SP){SP.remove();SP=null;}}
+document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagation();spClose();}},true);
+
 /* ================= nastavení ================= */
 function recTile(r,i){
   const fav=FAV.indexOf(r.name)>=0;
@@ -451,7 +542,8 @@ function recTile(r,i){
     <button type="button" class="rn" onclick="A.recEdit(${i})"><b>${esc(r.name)}</b><small>${r.ingByVyr?'vlastní suroviny u každého výrobku':r.ingredience.length+' surovin'} · ${r.vyrobky.length} výrobků${fk}</small></button></div>`;
 }
 function viewNast(){
-  let h=`<div class="card"><div class="cardhead"><h2>Receptury</h2><button type="button" class="btn" onclick="A.recNew()">${ic('plus')}Přidat recepturu</button></div>
+  if(S.nast==='suroviny')return nastTabs()+viewSeznam();
+  let h=nastTabs()+`<div class="card"><div class="cardhead"><h2>Receptury</h2><button type="button" class="btn" onclick="A.recNew()">${ic('plus')}Přidat recepturu</button></div>
     <p class="hint">Klepnutím na hvězdu označíš oblíbenou recepturu (v seznamu bude nahoře). Klepnutím na název recepturu upravíš.</p>`;
   Object.keys(GROUPS).forEach(g=>{
     const l=RECS.map((r,i)=>({r:r,i:i})).filter(x=>x.r.skupina===g);
@@ -735,6 +827,7 @@ function openRecEditor(i){
     const cv=list=>list.map(x=>{const fx={};Object.keys(x.fix||{}).forEach(k=>{fx[k]=fmtIn(x.fix[k]);});return {name:x.name,unit:x.unit,per100:fmtIn(x.per100),fix:fx,noDate:!!x.noDate};});
     if(r.ingByVyr){RE.maps=r.vyrobky.map(v=>cv(r.ingByVyr[v]||[]));RE.ing=RE.maps[0]||[];}
     else RE.ing=cv(r.ingredience);
+    (RE.per?RE.maps:[RE.ing]).forEach(l=>l.forEach(x=>{const m=surFind(x.name);if(m){x.unit=m.unit;x.noDate=m.noDate;}}));
   }
   showOverlay(reHTML());
 }
@@ -746,13 +839,13 @@ function reIngHTML(){
   const ks=RE.fixKgs;
   const per=`<label class="chk"><input type="checkbox"${RE.per?' checked':''} onchange="A.rePer(this.checked)">Každý výrobek má vlastní suroviny</label>`+
     (RE.per?`<div class="fld" style="max-width:520px"><label for="re-sel">Suroviny výrobku:</label><select id="re-sel" onchange="A.reSel(+this.value)">${RE.vyrobky.map((v,i)=>`<option value="${i}"${i===RE.sel?' selected':''}>${esc(v||'(bez názvu)')}</option>`).join('')}</select></div>`:'');
-  return per+`<div class="tblwrap"><table class="ing re"><thead><tr><th>Surovina</th><th>Jedn.</th><th>Na 100 kg</th>${ks.map((k,ki)=>`<th><span class="thk">Pevně ${fmtNum(k)} kg<button type="button" class="ibtn sm" onclick="A.reKgDel(${ki})" aria-label="Odebrat dávku ${fmtNum(k)} kg">${ic('x',20)}</button></span></th>`).join('')}<th>Bez data</th><th></th></tr></thead><tbody>`+
+  return per+`<div class="tblwrap"><table class="ing re"><thead><tr><th>Surovina</th><th>Jedn.</th><th>Na 100 kg</th>${ks.map((k,ki)=>`<th><span class="thk">Pevně ${fmtNum(k)} kg<button type="button" class="ibtn sm" onclick="A.reKgDel(${ki})" aria-label="Odebrat dávku ${fmtNum(k)} kg">${ic('x',20)}</button></span></th>`).join('')}<th>Bez data</th><th></th></tr></thead><tbody>`+(RE.ing.length?'':`<tr><td colspan="${5+ks.length}" class="hint">Zatím žádná surovina – přidej ji tlačítkem pod tabulkou.</td></tr>`)+
     RE.ing.map((x,i)=>`<tr>
-      <td><input type="text" value="${esc(x.name)}" placeholder="Název" aria-label="Název suroviny" oninput="A.reI(${i},'name',this.value)"></td>
-      <td><select aria-label="Jednotka" onchange="A.reI(${i},'unit',this.value)"><option value="kg"${x.unit==='kg'?' selected':''}>kg</option><option value="l"${x.unit==='l'?' selected':''}>l</option></select></td>
+      <td class="renm">${esc(x.name)}</td>
+      <td class="reu">${x.unit==='l'?'l':'kg'}</td>
       <td><input type="text" inputmode="decimal" value="${esc(x.per100)}" style="width:110px" aria-label="Na 100 kg" oninput="A.reI(${i},'per100',this.value)"></td>
       ${ks.map(k=>`<td><input type="text" inputmode="decimal" value="${esc(x.fix[String(k)]||'')}" style="width:110px" aria-label="Pevně ${fmtNum(k)} kg" oninput="A.reFix(${i},'${k}',this.value)"></td>`).join('')}
-      <td style="text-align:center"><input type="checkbox" aria-label="Bez data"${x.noDate?' checked':''} onchange="A.reI(${i},'noDate',this.checked)"></td>
+      <td class="reu">${x.noDate?'ano':'–'}</td>
       <td>${xBtn(`A.reIngDel(${i})`,'Odebrat surovinu')}</td></tr>`).join('')+
     `</tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sec" onclick="A.reIngAdd()">${ic('plus')}přidat surovinu</button><button type="button" class="btn sec" onclick="A.reKgAdd()">${ic('plus')}přidat pevnou dávku (kg)</button></div>`;
 }
@@ -1011,7 +1104,11 @@ window.A={
   reSel(i){RE.sel=i;RE.ing=RE.maps[i];$('#re-ing').innerHTML=reIngHTML();},
   reI(i,f,v){RE.ing[i][f]=v;},
   reFix(i,k,v){RE.ing[i].fix[k]=v;},
-  reIngAdd(){RE.ing.push({name:'',unit:'kg',per100:'',fix:{},noDate:false});$('#re-ing').innerHTML=reIngHTML();},
+  reIngAdd(){spOpen();},
+  nastTab(k){S.nast=k;render();},
+  szNew(){needAuth(()=>{SZ={orig:null,name:'',unit:'kg',noDate:false};showOverlay(szHTML());setTimeout(()=>{const e=document.getElementById('sz-name');if(e)e.focus();},50);});},
+  szEdit(i){const x=SZL[i];if(!x)return;needAuth(()=>{SZ={orig:x.name,name:x.name,unit:x.unit,noDate:x.noDate};showOverlay(szHTML());});},
+  szSave(){needAuth(()=>szSave2());},
   reIngDel(i){RE.ing.splice(i,1);$('#re-ing').innerHTML=reIngHTML();},
   reKgAdd(){
     const v=parseNum(prompt('Pro kolik kg masa má být pevná dávka? (např. 120)'));

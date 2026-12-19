@@ -273,6 +273,29 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
 @media (max-width:640px){.grid2,.grid3,.groups{grid-template-columns:1fr}.surrow{flex-wrap:wrap}.dwrap{flex:1}.daybar input[type=date]{width:200px}}
 @media (prefers-reduced-motion:reduce){*{transition:none!important}}
 
+/* Nastavení: záložky Receptury / Seznam surovin */
+.subtabs{display:flex;gap:10px;flex-wrap:wrap}
+.stab{min-height:56px;padding:0 26px;border:2px solid var(--line2);border-radius:var(--rs);background:var(--surf);font-size:20px;font-weight:700;color:var(--muted)}
+.stab[aria-selected=true]{border-color:var(--pri);background:var(--pri-soft);color:var(--pri)}
+.szlist{display:grid;grid-template-columns:repeat(auto-fill,minmax(340px,1fr));gap:10px;margin-top:6px}
+.szrow{display:flex;align-items:center;gap:14px;text-align:left;background:var(--surf2);border:2px solid var(--line);border-radius:var(--rs);padding:12px 18px;color:var(--text);min-height:70px}
+.szrow:hover{border-color:var(--line2)}
+.szn{flex:1;min-width:0}
+.szn b{display:block;font-size:20px;font-weight:800;overflow-wrap:anywhere}
+.szn small{display:block;font-size:15px;color:var(--muted);margin-top:2px}
+.szu{flex:none;font-size:16px;font-weight:700;color:var(--muted);background:var(--surf);border:1px solid var(--line);border-radius:8px;padding:4px 10px}
+/* editor receptury: název a jednotka ze seznamu surovin (jen ke čtení) */
+table.ing td.renm{font-weight:700;font-size:18px;min-width:180px}
+table.ing td.reu{color:var(--muted);text-align:center}
+/* výběr suroviny do receptury */
+.spbox{width:min(620px,100%);max-height:calc(100vh - 32px)}
+.splist2{display:flex;flex-direction:column;gap:6px;overflow-y:auto;max-height:52vh;padding-right:2px}
+.spi{display:flex;align-items:center;justify-content:space-between;gap:12px;text-align:left;min-height:56px;padding:8px 16px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf);color:var(--text);flex:none}
+.spi b{font-size:19px;font-weight:700}
+.spi span{font-size:15px;color:var(--muted);flex:none}
+.spi:hover:not(:disabled){border-color:var(--pri);background:var(--pri-soft)}
+.spi:disabled{opacity:.45}
+
 /* rolovací výběr data (jen tablet) */
 .dpick{position:fixed;inset:0;background:rgba(0,0,0,.45);z-index:80;display:flex;align-items:center;justify-content:center;padding:16px}
 .dpbox{background:var(--surf);border-radius:var(--r);width:min(560px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;gap:16px}
@@ -406,6 +429,19 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
   .fld{margin-bottom:14px}
   .blok{padding:12px 16px 14px;margin-bottom:14px;border-width:1.5px}
   .blok h4{font-size:17px;margin-bottom:8px}
+  .stab{min-height:42px;font-size:16px;padding:0 18px;border-width:1.5px}
+  .szlist{grid-template-columns:repeat(auto-fill,minmax(280px,1fr));gap:8px}
+  .szrow{min-height:54px;padding:8px 14px;border-width:1.5px}
+  .szn b{font-size:16px}
+  .szn small{font-size:12.5px}
+  .szu{font-size:13px;padding:2px 8px}
+  table.ing td.renm{font-size:15px}
+  .dpbox{padding:18px 18px 14px;gap:12px}
+  .dphead b{font-size:21px}
+  .dphead small{font-size:14px}
+  .spi{min-height:44px;padding:6px 14px;border-width:1.5px}
+  .spi b{font-size:16px}
+  .spi span{font-size:13px}
   .kgbtn{min-width:96px;min-height:44px;font-size:17px;padding:0 14px;border-width:1.5px}
   .kgvolba{gap:10px}
   .kgvolba .kgf{flex-basis:200px;min-width:150px}
