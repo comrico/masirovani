@@ -273,14 +273,14 @@ function viewTisk(){
   </div>`;
   h+='<div class="groups">'+Object.keys(GROUPS).map(g=>{
     const l=dayBatches(S.day,g),kg=l.reduce((s,b)=>s+(+b.kg||0),0),on=g===S.group;
-    return `<button type="button" class="tile" aria-pressed="${on}" onclick="A.group('${g}')"><span class="tt"><span class="gname">${GROUPS[g]}</span><span class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg</span></span>${on?`<span class="check">${ic('save',20)}</span>`:''}</button>`;
+    return `<button type="button" class="tile g-${g}" aria-pressed="${on}" onclick="A.group('${g}')"><span class="tt"><span class="gname">${GROUPS[g]}</span><span class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg</span></span>${on?`<span class="check">${ic('save',20)}</span>`:''}</button>`;
   }).join('')+'</div>';
   h+=`<div class="pager">
     <button type="button" class="btn out" onclick="A.pg(-1)"${S.start<=0?' disabled':''}>${ic('left')}zpět</button>
     <div class="info">List ${Math.floor(S.start/SHEET)+1} / ${sheets} · ${list.length?'míchání '+(S.start+1)+'–'+(S.start+shown.length):'zatím žádné míchání'}</div>
     <button type="button" class="btn out" onclick="A.pg(1)"${S.start+cols>=list.length?' disabled':''}>další${ic('right')}</button>
   </div>`;
-  h+=`<div class="cards" style="grid-template-columns:${cols>1?'var(--addw) repeat('+cols+',minmax(0,1fr))':'1fr'}">
+  h+=`<div class="cards g-${S.group}" style="grid-template-columns:${cols>1?'var(--addw) repeat('+cols+',minmax(0,1fr))':'1fr'}">
     <button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
     ${shown.map((b,k)=>mcardHTML(b,infos[S.start+k],S.start+k,nExtra,S.group)).join('')}
   </div>`;
@@ -672,11 +672,11 @@ function nesHTML(){
 // Stripsy: nejčastější množství masa jedním klepnutím (100 / 150 kg), vedle pole pro jiné množství
 const KG_STRIPSY=[100,150];
 const kgVolbaHTML=()=>KG_STRIPSY.map(k=>`<button type="button" class="kgbtn" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${k} kg</button>`).join('');
-const edSub=()=>`${esc(GROUPS[ED.skupina]||'')}${ED.datum?' · '+esc(dayName(ED.datum)):''}`;
+const edSub=()=>ED.datum?esc(dayName(ED.datum)):'';
 function editorHTML(){
   const isNew=ED.id===null;
   const note=(RECS.find(r=>r.name===ED.receptura)||{}).note;
-  return `<div class="panel"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
+  return `<div class="panel g-${ED.skupina}"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
   <div class="body"><div id="ed-err" class="err" style="display:none"></div>
     <div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
     <div class="grid2">
@@ -1146,7 +1146,7 @@ function dpOpen(inp){
   const lab=inp.getAttribute('aria-label')||(inp.id&&document.querySelector('label[for="'+inp.id+'"]')?.textContent)||'Datum';
   const el=document.createElement('div');el.className='dpick';el.setAttribute('role','dialog');el.setAttribute('aria-modal','true');el.setAttribute('aria-label','Výběr data');
   el.innerHTML=`<div class="dpbox"><div class="dphead"><b>Vyber datum</b><small>${esc(lab.replace(/\s*\*.*$/,''))}</small></div>
-    <div class="dpwheels"><div class="dpband"></div>${dpCol('dp-d',days,d-1)}${dpCol('dp-m',MES_JM,m-1)}${dpCol('dp-y',years,years.indexOf(y))}</div>
+    <div class="dpwheels"><div class="dpband"></div>${dpCol('dp-d',days,d-1)}${dpCol('dp-m',MES_JM.map((n,i)=>n[0].toUpperCase()+n.slice(1)+' – '+String(i+1).padStart(2,'0')),m-1)}${dpCol('dp-y',years,years.indexOf(y))}</div>
     <div class="dpfoot"><button type="button" class="btn out" data-a="x">${ic('x')}Zrušit</button>${inp.closest('#ed-datum')||inp.id==='ed-datum'?'':`<button type="button" class="btn out" data-a="c">Vymazat</button>`}<button type="button" class="btn" data-a="ok">${ic('save')}Hotovo</button></div></div>`;
   document.body.appendChild(el);
   DP={el:el,inp:inp,years:years};

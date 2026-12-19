@@ -100,6 +100,10 @@ input[type=checkbox]{accent-color:var(--pri);cursor:pointer}
 .tile{text-align:left;padding:16px 22px;background:var(--surf);border:3px solid var(--line2);border-radius:var(--r);display:flex;align-items:center;gap:16px;color:var(--text);transition:background-color .15s,border-color .15s}
 .tile:active{background:var(--surf2)}
 .tile[aria-pressed=true]{background:var(--pri-soft);border-color:var(--pri)}
+/* Stripsy mají vlastní červenou: vybraná dlaždice, Přidat míchání, karty i okno míchání – na první pohled je jasné, kde jsem */
+.g-stripsy{--pri:#C62828;--pri-soft:#FDE7E7}
+.panel.g-stripsy .ph{background:var(--pri-soft);border-radius:var(--r) var(--r) 0 0}
+.panel.g-stripsy .ph h2{color:var(--pri)}
 .tile .tt{display:flex;flex-direction:column;gap:2px;flex:1;min-width:0}
 .gname{font-family:var(--head);font-size:24px;font-weight:700;line-height:1.25}
 .gmeta{font-size:18px;color:var(--muted)}
@@ -272,7 +276,7 @@ table.re th .thk{display:inline-flex;align-items:center;gap:8px}
 .dpbox{background:var(--surf);border-radius:var(--r);width:min(560px,100%);padding:22px 22px 18px;display:flex;flex-direction:column;gap:16px}
 .dphead b{display:block;font-family:var(--head);font-size:26px;font-weight:700}
 .dphead small{display:block;font-size:17px;color:var(--muted);margin-top:2px}
-.dpwheels{position:relative;display:grid;grid-template-columns:1fr 1.6fr 1.1fr;gap:8px;height:280px}
+.dpwheels{position:relative;display:grid;grid-template-columns:.8fr 2fr 1fr;gap:8px;height:280px}
 .dpband{position:absolute;left:0;right:0;top:112px;height:56px;background:var(--pri-soft);border-radius:var(--rs);pointer-events:none}
 .dpcol{position:relative;overflow-y:auto;scroll-snap-type:y mandatory;-webkit-overflow-scrolling:touch;scrollbar-width:none;
   -webkit-mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent);mask-image:linear-gradient(to bottom,transparent,#000 30%,#000 70%,transparent)}
