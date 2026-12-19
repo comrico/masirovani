@@ -536,7 +536,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='19. 12. 2026 · appka verze 18';
+const NAVOD_STAV='19. 12. 2026 · appka verze 19';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -585,7 +585,7 @@ function viewNavod(){
     <p>Tlačítko <b>Přidat míchání</b> otevře okno ve skupině, která je právě vybraná (u Stripsů červené). Datum masírování se předvyplní podle zobrazeného dne.</p>
     <ol><li><b>Receptura</b> – nabízí jen receptury dané skupiny; oblíbené (hvězda) nahoře, pak podle podskupin.</li>
     <li><b>Výrobek</b> – když má receptura jen jeden, doplní se sám.</li>
-    <li><b>Maso</b>: datum spotřeby masa (až 3 data; u nového míchání se předvyplní z posledního míchání stejné receptury) a množství masa v kg. U Stripsů jsou tlačítka <b>100 kg</b> a <b>150 kg</b> a vedle pole na jiné množství.</li>
+    <li><b>Maso</b>: datum spotřeby masa (až 3 data; u nového míchání se předvyplní z posledního míchání stejné receptury) a množství masa v kg. Tlačítka s <b>oblíbenými množstvími</b> receptury (nastavují se v receptuře) a vedle pole na jiné množství; Stripsy bez vlastních množství mají 100 a 150 kg.</li>
     <li><b>Kdo míchal</b>: Masíroval a Autor záznamu – výběr ze seznamu jmen, předvyplní se podle posledního míchání; „Jiné jméno…“ dovolí napsat jiné.</li>
     <li><b>Suroviny</b> se spočítají samy: množství na 100 kg × kg masa ÷ 100, zaokrouhleno na 2 desetinná místa (polovina dolů, 0,195 → 0,19). Když má receptura pro přesně toto množství <b>pevnou dávku</b>, použije se ta (zelené upozornění). Data spotřeby surovin se předvyplní ze záložky Suroviny, u surovin „bez data“ (voda) se nezadávají.</li>
     <li>Má-li receptura nastavenou sůl pro nesolenou surovinu, objeví se zaškrtávátko <b>Nesolená surovina</b> – sůl se pak počítá podle této hodnoty.</li>
@@ -620,7 +620,8 @@ function viewNavod(){
     <p>Vstup chrání heslo do Nastavení. Nahoře záložky <b>Receptury</b>, <b>Seznam surovin</b> a <b>Jak appka funguje</b>.</p>
     <h3>Receptury</h3>
     <ul><li>Receptury podle skupin; hvězda = oblíbená (nahoře při výběru v míchání).</li>
-    <li>Úprava receptury: název, skupina na tiskopisu, podskupina (třídění při výběru), poznámka k dávkování, sůl pro nesolenou surovinu, seznam výrobků, suroviny.</li>
+    <li>Úprava receptury: název, skupina na tiskopisu, podskupina (třídění při výběru), poznámka k dávkování, sůl pro nesolenou surovinu, seznam výrobků, oblíbená množství masa, suroviny.</li>
+    <li><b>Oblíbená množství masa</b> (např. 60, 80, 220 kg) – při zadání míchání se nabídnou jako tlačítka; suroviny se přepočtou podle „Na 100 kg“. Liší se od pevné dávky: pevná dávka určuje přesná čísla surovin pro dané kg, oblíbené množství je jen rychlá volba.</li>
     <li>Suroviny se přidávají tlačítkem <b>přidat surovinu</b> – otevře okno se seznamem všech surovin a hledáním (stačí psát bez háčků). Název, jednotka a „bez data“ se berou ze Seznamu surovin. Vyplňuje se množství na 100 kg a případně <b>pevné dávky</b> (přesné množství pro dané kg masa, např. 100 a 150 kg).</li>
     <li>„Každý výrobek má vlastní suroviny“ – když se výrobky jedné receptury liší složením.</li>
     <li>Smazání receptury nemění už uložená míchání.</li></ul>
@@ -651,7 +652,7 @@ function viewNavod(){
   h+=sec('audit','12. Audit – co funguje a co zatím ne',`
     <h3>Ověřeno (19. 12. 2026 – na zkušebních datech a kontrolou v databázi)</h3>
     <ul class="nvok"><li>Přihlášení heslem do appky a odemčení Nastavení druhým heslem; práva hlídá databáze.</li>
-    <li>Zápis, úprava a smazání míchání; přepočet surovin, pevné dávky, 100/150 kg u Stripsů; uložené míchání drží svá data.</li>
+    <li>Zápis, úprava a smazání míchání; přepočet surovin, pevné dávky, oblíbená množství masa z receptury (Stripsy bez nich 100/150 kg); uložené míchání drží svá data.</li>
     <li>Tiskopis: nejnovější vlevo, jen použité suroviny, stejná výška řádků, Spotřeba masa na 3. řádku.</li>
     <li>Tisk A4 shodný s původní appkou (porovnáno při úpravách vzhledu).</li>
     <li>Suroviny: data, barvy, společné pořadí přetažením (myš i dotyk v napodobení tabletu).</li>
@@ -910,8 +911,18 @@ function nesHTML(){
   return `<label class="nes"><input type="checkbox"${ED.nesolena?' checked':''} onchange="A.nes(this.checked)">Nesolená surovina (sůl ${fmtNum(rec.solNeso)} kg na 100 kg masa)</label>`;
 }
 // Stripsy: nejčastější množství masa jedním klepnutím (100 / 150 kg), vedle pole pro jiné množství
+// oblíbená množství masa: z receptury (Nastavení → receptura); Stripsy bez vlastních mají 100 / 150 kg
 const KG_STRIPSY=[100,150];
-const kgVolbaHTML=()=>KG_STRIPSY.map(k=>`<button type="button" class="kgbtn" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${k} kg</button>`).join('');
+function kgList(){
+  const rec=RECS.find(r=>r.name===ED.receptura);
+  if(rec&&Array.isArray(rec.kgFav)&&rec.kgFav.length)return rec.kgFav;
+  return ED.skupina==='stripsy'?KG_STRIPSY:[];
+}
+function kgFieldHTML(){
+  const l=kgList();
+  if(!l.length)return `<div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>`;
+  return `<div class="fld" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><div class="kgvolba" id="ed-kgv">${l.map(k=>`<button type="button" class="kgbtn" data-k="${k}" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${fmtNum(k)} kg</button>`).join('')}<input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="jiné množství" aria-label="Jiné množství masa (kg)" oninput="A.kg(this.value)"></div></div>`;
+}
 const edSub=()=>ED.datum?esc(dayName(ED.datum)):'';
 function editorHTML(){
   const isNew=ED.id===null;
@@ -926,8 +937,7 @@ function editorHTML(){
     <div class="blok"><h4>Maso</h4>
       <div class="fld"><label>Datum spotřeby masa * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
       <div id="ed-sp" class="splist">${spHTML()}</div></div>
-      ${ED.skupina==='stripsy'?`<div class="fld" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><div class="kgvolba" id="ed-kgv">${kgVolbaHTML()}<input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="jiné množství" aria-label="Jiné množství masa (kg)" oninput="A.kg(this.value)"></div></div>`
-        :`<div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>`}
+      <div id="ed-kgw">${kgFieldHTML()}</div>
     </div>
     <div class="blok"><h4>Kdo míchal</h4>
       <div class="grid2" style="margin-bottom:0">${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}</div>
@@ -966,10 +976,10 @@ function syncEd(){
 /* ---------- editor receptury ---------- */
 function openRecEditor(i){
   if(i==null){
-    RE={orig:null,name:'',podskupina:'',note:'',solNeso:'',skupina:'ostatni',vyrobky:[''],fixKgs:[],per:false,sel:0,maps:[],ing:[{name:'Voda',unit:'l',per100:'',fix:{},noDate:true}]};
+    RE={orig:null,name:'',podskupina:'',note:'',solNeso:'',skupina:'ostatni',vyrobky:[''],fixKgs:[],kgFav:[],per:false,sel:0,maps:[],ing:[{name:'Voda',unit:'l',per100:'',fix:{},noDate:true}]};
   }else{
     const r=RECS[i];
-    RE={orig:r.name,name:r.name,podskupina:r.podskupina||'',note:r.note||'',solNeso:r.solNeso>0?fmtIn(r.solNeso):'',skupina:r.skupina,vyrobky:r.vyrobky.slice(),fixKgs:(r.fixKgs||[]).slice(),
+    RE={orig:r.name,name:r.name,podskupina:r.podskupina||'',note:r.note||'',solNeso:r.solNeso>0?fmtIn(r.solNeso):'',skupina:r.skupina,vyrobky:r.vyrobky.slice(),fixKgs:(r.fixKgs||[]).slice(),kgFav:(r.kgFav||[]).slice(),
         per:!!r.ingByVyr,sel:0,maps:[],ing:[]};
     const cv=list=>list.map(x=>{const fx={};Object.keys(x.fix||{}).forEach(k=>{fx[k]=fmtIn(x.fix[k]);});return {name:x.name,unit:x.unit,per100:fmtIn(x.per100),fix:fx,noDate:!!x.noDate};});
     if(r.ingByVyr){RE.maps=r.vyrobky.map(v=>cv(r.ingByVyr[v]||[]));RE.ing=RE.maps[0]||[];}
@@ -996,6 +1006,10 @@ function reIngHTML(){
       <td>${xBtn(`A.reIngDel(${i})`,'Odebrat surovinu')}</td></tr>`).join('')+
     `</tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sec" onclick="A.reIngAdd()">${ic('plus')}přidat surovinu</button><button type="button" class="btn sec" onclick="A.reKgAdd()">${ic('plus')}přidat pevnou dávku (kg)</button></div>`;
 }
+function reKgFavHTML(){
+  return `<div class="kgchips">${RE.kgFav.map((k,i)=>`<span class="kgchip">${fmtNum(k)} kg<button type="button" class="ibtn sm" onclick="A.reKgFavDel(${i})" aria-label="Odebrat ${fmtNum(k)} kg">${ic('x',20)}</button></span>`).join('')}
+    <button type="button" class="btn sec" onclick="A.reKgFavAdd()">${ic('plus')}přidat množství (kg)</button></div>`;
+}
 function reHTML(){
   const isNew=RE.orig===null;
   return `<div class="panel wide"><div class="ph"><h2>${isNew?'Nová receptura':'Receptura'}</h2>${isNew?'':`<span class="sub">${esc(RE.orig)}</span>`}${xBtn('A.edClose()','Zavřít')}</div>
@@ -1010,6 +1024,9 @@ function reHTML(){
     <h3>Výrobky z této receptury</h3>
     <div class="hint">Jeden název se při zadání míchání doplní sám, při víc názvech se nabídne výběr.</div>
     <div id="re-vyr" class="vlist">${reVyrHTML()}</div>
+    <h3>Oblíbená množství masa</h3>
+    <div class="hint">Při zadání míchání se nabídnou jako tlačítka. Suroviny se přepočtou podle „Na 100 kg“ (nebo podle pevné dávky, když je pro to množství vyplněná).${RE.skupina==='stripsy'?' Bez vlastních množství se u Stripsů nabízí 100 a 150 kg.':''}</div>
+    <div id="re-kgf">${reKgFavHTML()}</div>
     <h3>Suroviny</h3>
     <div class="hint">„Na 100 kg“ je základ pro přepočet na jiné množství masa. Pokud se má pro určité množství (třeba 100 nebo 150 kg) vážit vždy přesně dané množství, přidej „pevnou dávku“ a vyplň ji. U vyplněných dávek se použijí tato čísla místo přepočtu.</div>
     <div id="re-ing">${reIngHTML()}</div>
@@ -1138,7 +1155,7 @@ window.A={
   add(){openEditor(null);},
   edClose(){closeOverlay();},
   set(f,v){ED[f]=v;if(f==='datum'){const s=document.getElementById('ed-sub');if(s)s.innerHTML=edSub();}},
-  kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();const kv=$('#ed-kgv');if(kv)kv.querySelectorAll('.kgbtn').forEach((b,i)=>b.setAttribute('aria-pressed',parseNum(v)===KG_STRIPSY[i]));},
+  kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();const kv=$('#ed-kgv');if(kv)kv.querySelectorAll('.kgbtn').forEach(b=>b.setAttribute('aria-pressed',parseNum(v)===Number(b.dataset.k)));},
   kgSet(k){const f=$('#ed-kg');f.value=String(k);A.kg(f.value);},
   nes(v){ED.nesolena=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
   rec(name){
@@ -1154,6 +1171,7 @@ window.A={
     }else ED.vyrobek='';
     recalc();
     $('#ed-vyr').innerHTML=vyrobekHTML();
+    $('#ed-kgw').innerHTML=kgFieldHTML();   // tlačítka množství masa podle receptury
     $('#ed-sp').innerHTML=spHTML();
     $('#ed-ing').innerHTML=ingHTML();$('#ed-nes').innerHTML=nesHTML();
   },
@@ -1257,6 +1275,13 @@ window.A={
   szEdit(i){const x=SZL[i];if(!x)return;needAuth(()=>{SZ={orig:x.name,name:x.name,unit:x.unit,noDate:x.noDate};showOverlay(szHTML());});},
   szSave(){needAuth(()=>szSave2());},
   reIngDel(i){RE.ing.splice(i,1);$('#re-ing').innerHTML=reIngHTML();},
+  reKgFavAdd(){
+    const v=parseNum(prompt('Oblíbené množství masa v kg (např. 80):'));
+    if(!(v>0))return;
+    if(RE.kgFav.indexOf(v)>=0){toast('Toto množství už v receptuře je.');return;}
+    RE.kgFav.push(v);RE.kgFav.sort((a,b)=>a-b);$('#re-kgf').innerHTML=reKgFavHTML();
+  },
+  reKgFavDel(i){RE.kgFav.splice(i,1);$('#re-kgf').innerHTML=reKgFavHTML();},
   reKgAdd(){
     const v=parseNum(prompt('Pro kolik kg masa má být pevná dávka? (např. 120)'));
     if(!(v>0))return;
@@ -1307,7 +1332,7 @@ window.A={
     if(!vyr.length)vyr.push(name);
     const allIng=ingBy?Object.keys(ingBy).reduce((a,k)=>a.concat(ingBy[k]),[]):ing;
     const fk=RE.fixKgs.filter(k=>allIng.some(i=>i.fix&&i.fix[String(k)]!=null));
-    const rec={name:name,skupina:RE.skupina,vyrobky:vyr,ingredience:ing,fixKgs:fk,note:RE.note.trim(),solNeso:(parseNum(RE.solNeso)>0?parseNum(RE.solNeso):0),podskupina:RE.podskupina.trim()};
+    const rec={name:name,skupina:RE.skupina,vyrobky:vyr,ingredience:ing,fixKgs:fk,note:RE.note.trim(),solNeso:(parseNum(RE.solNeso)>0?parseNum(RE.solNeso):0),podskupina:RE.podskupina.trim(),kgFav:RE.kgFav.slice()};
     if(ingBy)rec.ingByVyr=ingBy;
     const nR=RECS.slice();let nF=FAV;
     if(RE.orig===null)nR.push(rec);
