@@ -536,7 +536,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='19. 12. 2026 · appka verze 20';
+const NAVOD_STAV='19. 12. 2026 · appka verze 21';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -583,7 +583,7 @@ function viewNavod(){
 
   h+=sec('michani','5. Nové míchání a úprava',`
     <p>Tlačítko <b>Přidat míchání</b> otevře okno ve skupině, která je právě vybraná (u Stripsů červené). Datum masírování se předvyplní podle zobrazeného dne.</p>
-    <ol><li><b>Receptura</b> – nabízí jen receptury dané skupiny; oblíbené (hvězda) nahoře, pak podle podskupin.</li>
+    <ol><li><b>Receptura</b> – nabízí jen receptury dané skupiny; oblíbené (hvězda) nahoře, pak podle podskupin. U <b>Stripsů</b> jsou receptury jako dlaždice – jedno klepnutí vybere recepturu i výrobek (výběr výrobku se ukáže, jen když jich má receptura víc).</li>
     <li><b>Výrobek</b> – když má receptura jen jeden, doplní se sám.</li>
     <li><b>Maso</b>: datum spotřeby masa (až 3 data; u nového míchání se předvyplní z posledního míchání stejné receptury) a množství masa v kg. Tlačítka s <b>oblíbenými množstvími</b> receptury (nastavují se v receptuře) a vedle pole na jiné množství; Stripsy bez vlastních množství mají 100 a 150 kg.</li>
     <li><b>Kdo míchal</b>: Masíroval a Autor záznamu – výběr ze seznamu jmen, předvyplní se podle posledního míchání; „Jiné jméno…“ dovolí napsat jiné.</li>
@@ -653,6 +653,7 @@ function viewNavod(){
     <h3>Ověřeno (19. 12. 2026 – na zkušebních datech a kontrolou v databázi)</h3>
     <ul class="nvok"><li>Přihlášení heslem do appky a odemčení Nastavení druhým heslem; práva hlídá databáze.</li>
     <li>Zápis, úprava a smazání míchání; přepočet surovin, pevné dávky; uložené míchání drží svá data.</li>
+    <li><b>Stripsy – receptury jako dlaždice</b> (přidáno 19. 12.): v novém míchání Stripsů místo rozbalovacího seznamu dlaždice receptur; klepnutí vybere recepturu, doplní výrobek a nabídne množství masa. Ověřeno na počítači i v zobrazení tabletu.</li>
     <li><b>Oblíbená množství masa</b> (přidáno 19. 12.): přidání a odebrání v receptuře, stejné množství dvakrát nejde, řazení od nejmenšího, uložení s recepturou. V novém míchání se po výběru receptury nabídnou jako tlačítka a suroviny se přepočtou (zkouška 60 / 80 / 220 kg: voda 17 l na 100 kg → 13,6 l při 80 kg, 37,4 l při 220 kg). Napsané jiné množství tlačítko odznačí. Stripsy bez vlastních množství nabízejí 100 a 150 kg. Ověřeno na počítači i v zobrazení tabletu.</li>
     <li>Tiskopis: nejnovější vlevo, jen použité suroviny, stejná výška řádků, Spotřeba masa na 3. řádku.</li>
     <li>Tisk A4 shodný s původní appkou (porovnáno při úpravách vzhledu).</li>
@@ -925,6 +926,18 @@ function kgFieldHTML(){
   if(!l.length)return `<div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>`;
   return `<div class="fld" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><div class="kgvolba" id="ed-kgv">${l.map(k=>`<button type="button" class="kgbtn" data-k="${k}" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${fmtNum(k)} kg</button>`).join('')}<input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="jiné množství" aria-label="Jiné množství masa (kg)" oninput="A.kg(this.value)"></div></div>`;
 }
+// Stripsy: receptury jako dlaždice (jedno klepnutí = receptura i výrobek); výrobek se ukáže, jen když má receptura víc výrobků
+function recTilesList(){
+  const l=RECS.filter(r=>r.skupina===ED.skupina).map(r=>r.name);
+  if(ED.receptura&&l.indexOf(ED.receptura)<0)l.push(ED.receptura);   // smazaná receptura u starého míchání
+  return l;
+}
+function recTilesHTML(){
+  const rec=RECS.find(r=>r.name===ED.receptura),vic=rec&&rec.vyrobky.length>1;
+  return `<div class="fld"><label>Receptura *</label><div class="rectiles" id="ed-rect">${recTilesList().map(n=>
+    `<button type="button" class="rectile" aria-pressed="${n===ED.receptura}" onclick="A.recTile(this)" data-n="${esc(n)}">${esc(n)}${RECS.some(r=>r.name===n)?'':'<small>smazaná receptura</small>'}</button>`).join('')}</div></div>
+    <div class="fld" id="ed-vyrbox"${vic?'':' hidden'}><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>`;
+}
 const edSub=()=>ED.datum?esc(dayName(ED.datum)):'';
 function editorHTML(){
   const isNew=ED.id===null;
@@ -932,10 +945,10 @@ function editorHTML(){
   return `<div class="panel g-${ED.skupina}"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
   <div class="body"><div id="ed-err" class="err" style="display:none"></div>
     <div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
-    <div class="grid2">
+    ${ED.skupina==='stripsy'?recTilesHTML():`<div class="grid2">
       <div><label for="ed-rec">Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
       <div><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>
-    </div>
+    </div>`}
     <div class="blok"><h4>Maso</h4>
       <div class="fld"><label>Datum spotřeby masa * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
       <div id="ed-sp" class="splist">${spHTML()}</div></div>
@@ -1176,6 +1189,11 @@ window.A={
     $('#ed-kgw').innerHTML=kgFieldHTML();   // tlačítka množství masa podle receptury
     $('#ed-sp').innerHTML=spHTML();
     $('#ed-ing').innerHTML=ingHTML();$('#ed-nes').innerHTML=nesHTML();
+  },
+  recTile(b){
+    A.rec(b.dataset.n);
+    document.querySelectorAll('#ed-rect .rectile').forEach(t=>t.setAttribute('aria-pressed',t===b));
+    const rec=RECS.find(r=>r.name===ED.receptura),box=$('#ed-vyrbox');if(box)box.hidden=!(rec&&rec.vyrobky.length>1);
   },
   vyr(v){ED.vyrobek=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
   person(f,v){

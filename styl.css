@@ -238,6 +238,12 @@ body.tahne,body.tahne *{cursor:grabbing!important;user-select:none;-webkit-user-
 .kgbtn{min-width:130px;min-height:62px;padding:0 20px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf);font-family:var(--head);font-size:22px;font-weight:700;color:var(--text)}
 .kgbtn[aria-pressed=true]{border-color:var(--pri);background:var(--pri-soft);color:var(--pri)}
 .kgchips{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.rectiles{display:grid;grid-template-columns:repeat(auto-fill,minmax(200px,1fr));gap:12px}
+.rectile{min-height:76px;padding:10px 16px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf);font-family:var(--head);font-size:22px;font-weight:700;color:var(--text);text-align:center;line-height:1.2}
+.rectile small{display:block;font-family:var(--body);font-size:14px;font-weight:600;color:var(--muted)}
+.rectile:hover{border-color:var(--line2)}
+.rectile[aria-pressed=true]{border-color:var(--pri);background:var(--pri-soft);color:var(--pri)}
+#ed-vyrbox[hidden]{display:none}
 .kgchip{display:inline-flex;align-items:center;gap:6px;min-height:52px;padding:3px 4px 3px 16px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf2);font-family:var(--head);font-size:20px;font-weight:700}
 .blok h4{font-family:var(--head);font-size:21px;font-weight:700;margin-bottom:10px}
 .blok input[type=text],.blok input[type=date],.blok select{background-color:var(--surf)}
@@ -475,6 +481,8 @@ table.ing td.reu{color:var(--muted);text-align:center}
   .spi span{font-size:13px}
   .kgbtn{min-width:96px;min-height:44px;font-size:17px;padding:0 14px;border-width:1.5px}
   .kgvolba{gap:10px}
+  .rectiles{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));gap:10px}
+  .rectile{min-height:52px;font-size:17px;border-width:1.5px}
   .kgchip{min-height:40px;font-size:16px;padding:2px 3px 2px 12px;border-width:1.5px}
   .kgchips{gap:8px}
   .kgvolba .kgf{flex-basis:200px;min-width:150px}
