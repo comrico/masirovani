@@ -35,10 +35,58 @@ const parseNum=v=>{const s=String(v==null?'':v).replace(/\s/g,'').replace(',','.
 const plural=n=>'míchání';
 const normName=s=>String(s).toLowerCase().replace(/\s+/g,' ').trim();
 const newId=()=>Date.now()*1000+Math.floor(Math.random()*1000);
-const viewCols=()=>{const w=window.innerWidth;return w>=1300?8:(w>=640?4:2);};
+const viewCols=()=>{const w=window.innerWidth;return w>=1300?4:(w>=900?3:(w>=640?2:1));};   // počet karet míchání na obrazovce
+
+/* ================= ikony (inline SVG) ================= */
+const IC={
+ tiskopis:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h6"/>',
+ historie:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
+ suroviny:'<path d="M9 3h6M10 3v5l-5 10a2 2 0 0 0 2 3h10a2 2 0 0 0 2-3l-5-10V3"/><path d="M7 15h10"/>',
+ nastaveni:'<path d="M4 6h9M17 6h3M4 12h3M11 12h9M4 18h11M19 18h1"/><circle cx="15" cy="6" r="2"/><circle cx="9" cy="12" r="2"/><circle cx="17" cy="18" r="2"/>',
+ tisk:'<path d="M7 9V3h10v6"/><rect x="3" y="9" width="18" height="8" rx="2"/><path d="M7 14h10v7H7z"/>',
+ excel:'<path d="M12 3v12M7 10l5 5 5-5M4 21h16"/>',
+ plus:'<path d="M12 5v14M5 12h14"/>',
+ left:'<path d="M15 5l-7 7 7 7"/>',
+ right:'<path d="M9 5l7 7-7 7"/>',
+ kalendar:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ star:'<path d="M12 3l2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>',
+ lock:'<rect x="5" y="11" width="14" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/>',
+ trash:'<path d="M4 7h16M9 7V4h6v3M6 7l1 14h10l1-14M10 11v6M14 11v6"/>',
+ save:'<path d="M5 12l5 5 9-10"/>',
+ x:'<path d="M6 6l12 12M18 6L6 18"/>',
+ ulozit:'<path d="M5 3h11l3 3v15H5z"/><path d="M8 3v6h8V3M8 21v-7h8v7"/>',
+ nahrat:'<path d="M12 21V9M7 14l5-5 5 5M4 3h16"/>',
+ filtr:'<path d="M4 5h16l-6 8v6l-4-2v-4z"/>',
+ voda:'<path d="M12 3s6 7 6 11a6 6 0 0 1-12 0c0-4 6-11 6-11z"/>',
+ vaha:'<path d="M6 8h12l2 12H4z"/><circle cx="12" cy="5" r="2"/>',
+ osoba:'<circle cx="12" cy="8" r="4"/><path d="M4 21c1-4 4-6 8-6s7 2 8 6"/>',
+ pozor:'<path d="M12 3l10 18H2z"/><path d="M12 10v5M12 18v.5"/>',
+ poznamka:'<path d="M5 4h14v16H5z"/><path d="M9 9h6M9 13h6M9 17h3"/>',
+ dolu:'<path d="M6 9l6 6 6-6"/>'
+};
+const ic=(n,s=24)=>`<svg width="${s}" height="${s}" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${IC[n]}</svg>`;
+const xBtn=(onclick,label)=>`<button type="button" class="ibtn" onclick="${onclick}" aria-label="${label}">${ic('x',24)}</button>`;
+
+/* barva podle toho, kdo míchal (jemná, jen pro rychlé rozlišení – jméno je vždy napsané) */
+const BARVY=[['#E7F4EC','#1E7A45'],['#FCEFE2','#B05A12'],['#E8EEFC','#2F5BD3'],['#F3E8FB','#7A3FB0'],['#E3F4F6','#137784'],['#FBE9EE','#B23A5B']];
+const BARVY_JMEN={'radek jelínek':0,'viktor mlavets':1};
+function barva(jm){
+  const k=normName(jm||'');
+  if(k in BARVY_JMEN)return BARVY[BARVY_JMEN[k]];
+  let h=0;for(const c of k)h=(h*31+c.codePointAt(0))>>>0;
+  return BARVY[h%BARVY.length];
+}
 
 let tt=null;
-function toast(m){const t=$('#toast');t.textContent=m;t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3400);}
+function toast(m){
+  const t=$('#toast');m=String(m);
+  let icon='';
+  if(/^✓\s*/.test(m)){icon='save';m=m.replace(/^✓\s*/,'');}
+  else if(/^⚠\s*/.test(m)){icon='pozor';m=m.replace(/^⚠\s*/,'');}
+  else if(/^🔒\s*/.test(m)){icon='lock';m=m.replace(/^🔒\s*/,'');}
+  t.innerHTML=(icon?ic(icon,24):'')+'<span>'+esc(m)+'</span>';
+  t.classList.add('show');clearTimeout(tt);tt=setTimeout(()=>t.classList.remove('show'),3400);
+}
 
 const LS={
   get(k,d){try{const v=localStorage.getItem(k);return v==null?d:JSON.parse(v);}catch(e){return d;}},
@@ -172,39 +220,62 @@ function gridHTML(slots,nExtra,mode,group){
   return h;
 }
 
+// karta = jedno míchání (sloupec tiskopisu); všechny karty mají stejné řádky ve stejné výšce
+const FIX_KRATKE={voda:'voda',sul:'sůl',n25:'nástřik 25%',n30:'nástřik 30%',danine:'danine',olej:'olej'};
+function mRow(label,i,isVoda){
+  if(!i)return `<span class="mc-row off"><span class="mc-l">${esc(label)}</span><span class="mc-v"><b>–</b></span></span>`;
+  return `<span class="mc-row"><span class="mc-l" title="${esc(label)}">${esc(label)}</span><span class="mc-v"><b>${fmtNum(i.mnozstvi)} ${isVoda?'l':esc(i.unit)}</b>${i.datum&&!i.noDate?`<small>do ${fmtD(i.datum)}</small>`:''}</span></span>`;
+}
+function mcardHTML(b,info,idx,nExtra,group){
+  const c=barva(b.masiroval);
+  let rows=FIXED.filter(f=>!(group==='stripsy'&&HIDE_STRIPSY.indexOf(f.key)>=0))
+    .map(f=>mRow(FIX_KRATKE[f.key],info.fixed[f.key],f.key==='voda')).join('');
+  for(let r=0;r<nExtra;r++){const i=info.extras[r];rows+=i?mRow(i.name,i,false):'<span class="mc-row"></span>';}
+  return `<button type="button" class="mcard" onclick="A.edit(${b.id})">
+    <span class="mc-head"><span class="mc-top"><span class="mc-num">míchání ${idx+1}</span><span class="mc-kg">${fmtNum(b.kg)}<small> kg</small></span></span>
+      <span class="mc-vyr${b.poznamka?' c2':''}">${esc(b.vyrobek)}</span>${b.poznamka?`<span class="mc-pozn">${esc(b.poznamka)}</span>`:''}</span>
+    <span class="mc-sp">spotřeba<b>${(b.spotreby||[]).map(fmtD).join(', ')||'–'}</b></span>
+    <span class="mc-rows">${rows}</span>
+    <span class="mc-foot" style="background:${c[0]}"><span class="dot" style="background:${c[1]}"></span><span><b>${esc(b.masiroval)}</b>${b.autor?`<small>zapsal: ${esc(b.autor)}</small>`:''}</span></span>
+  </button>`;
+}
 function viewTisk(){
   const cols=viewCols();
   const list=dayBatches(S.day,S.group);
-  const sheets=Math.max(1,Math.ceil((list.length+1)/SHEET));
-  const total=sheets*SHEET;
-  S.start=Math.floor(Math.max(0,Math.min(S.start,total-cols))/cols)*cols;
+  const sheets=Math.max(1,Math.ceil((list.length+1)/SHEET));   // listy po 8 kvůli tisku
+  const maxStart=Math.max(0,Math.floor((list.length-1)/cols)*cols);
+  S.start=Math.min(Math.floor(Math.max(0,S.start)/cols)*cols,maxStart);
   const infos=list.map(splitBatch);
-  const nExtra=Math.max.apply(null,[minExtra(S.group)].concat(infos.map(x=>x.extras.length)));
-  const slots=[];
-  for(let i=S.start;i<S.start+cols;i++){
-    slots.push(i<list.length?{kind:'batch',i:i,b:list[i],info:infos[i]}:(i===list.length?{kind:'free',i:i}:{kind:'empty',i:i}));
-  }
+  // počet řádků „dalších surovin“ podle všech míchání dne a skupiny (ne jen zobrazené stránky)
+  const nExtra=Math.max.apply(null,[0].concat(infos.map(x=>x.extras.length)));
+  const shown=list.slice(S.start,S.start+cols);
   const isToday=S.day===todayStr();
   const kgSum=list.reduce((s,b)=>s+(+b.kg||0),0);
   let h=`<div class="daybar">
-    <button class="btn" onclick="A.day(-1)" aria-label="Předchozí den">◀</button>
-    <input type="date" value="${S.day}" onchange="A.setDay(this.value)">
-    <button class="btn" onclick="A.day(1)" aria-label="Další den">▶</button>
-    ${isToday?'':'<button class="btn alt" onclick="A.today()">Dnes</button>'}
-    <div class="dayname">${esc(dayName(S.day))}${isToday?' <span class="pill">dnes</span>':''}</div>
-    <button class="btn alt" style="margin-left:auto" onclick="A.print()">🖨 Tisk</button>
+    <button type="button" class="ibtn" onclick="A.day(-1)" aria-label="Předchozí den">${ic('left',26)}</button>
+    <input type="date" value="${S.day}" aria-label="Datum tiskopisu" onchange="A.setDay(this.value)">
+    <button type="button" class="ibtn" onclick="A.day(1)" aria-label="Další den">${ic('right',26)}</button>
+    ${isToday?'':`<button type="button" class="btn out" onclick="A.today()">${ic('kalendar')}Dnes</button>`}
+    <div class="dayname">${esc(dayName(S.day))}${isToday?'<span class="pill">dnes</span>':''}</div>
+    <span class="grow"></span>
+    <button type="button" class="btn" onclick="A.print()">${ic('tisk')}Tisk</button>
   </div>`;
   h+='<div class="groups">'+Object.keys(GROUPS).map(g=>{
-    const l=dayBatches(S.day,g),kg=l.reduce((s,b)=>s+(+b.kg||0),0);
-    return `<div class="gtile${g===S.group?' active':''}" onclick="A.group('${g}')"><div class="gname">${GROUPS[g]}</div><div class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg</div></div>`;
+    const l=dayBatches(S.day,g),kg=l.reduce((s,b)=>s+(+b.kg||0),0),on=g===S.group;
+    return `<button type="button" class="tile" aria-pressed="${on}" onclick="A.group('${g}')"><span class="tt"><span class="gname">${GROUPS[g]}</span><span class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg</span></span>${on?`<span class="check">${ic('save',20)}</span>`:''}</button>`;
   }).join('')+'</div>';
   h+=`<div class="pager">
-    <button class="btn" onclick="A.pg(-1)"${S.start<=0?' disabled':''}>◀ zpět</button>
-    <div class="info">List ${Math.floor(S.start/SHEET)+1} / ${sheets} · míchání ${S.start+1}–${S.start+cols}</div>
-    <button class="btn" onclick="A.pg(1)"${S.start+cols>=total?' disabled':''}>další ▶</button>
+    <button type="button" class="btn out" onclick="A.pg(-1)"${S.start<=0?' disabled':''}>${ic('left')}zpět</button>
+    <div class="info">List ${Math.floor(S.start/SHEET)+1} / ${sheets} · ${list.length?'míchání '+(S.start+1)+'–'+(S.start+shown.length):'zatím žádné míchání'}</div>
+    <button type="button" class="btn out" onclick="A.pg(1)"${S.start+cols>=list.length?' disabled':''}>další${ic('right')}</button>
   </div>`;
-  h+=`<div class="sheetwrap"><table class="tisk"><colgroup><col style="width:150px">${slots.map(()=>'<col>').join('')}</colgroup>${gridHTML(slots,nExtra,'screen',S.group)}</table></div>`;
-  h+=`<div class="tot">${GROUPS[S.group]} celkem: ${list.length} ${plural(list.length)}, ${fmtNum(kgSum)} kg. Klepnutím do sloupce míchání upravíš, klepnutím na „＋ Přidat míchání“ přidáš nové.</div>`;
+  const jmena=Array.from(new Set(list.map(b=>b.masiroval).filter(Boolean)));
+  if(jmena.length)h+=`<div class="legend">Masíroval:${jmena.map(n=>{const c=barva(n);return `<span class="lchip" style="background:${c[0]}"><span class="dot" style="background:${c[1]}"></span>${esc(n)}</span>`;}).join('')}</div>`;
+  h+=`<div class="cards" style="grid-template-columns:${cols>1?'170px repeat('+cols+',minmax(0,1fr))':'1fr'}">
+    <button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
+    ${shown.map((b,k)=>mcardHTML(b,infos[S.start+k],S.start+k,nExtra,S.group)).join('')}
+  </div>`;
+  h+=`<p class="tot"><b>${GROUPS[S.group]} celkem: ${list.length} ${plural(list.length)}, ${fmtNum(kgSum)} kg.</b> Klepnutím do sloupce míchání upravíš, klepnutím na „Přidat míchání“ přidáš nové.</p>`;
   return h;
 }
 
@@ -251,36 +322,36 @@ function viewHist(){
   const data=f.rec?BATCHES.filter(b=>b.receptura===f.rec):BATCHES;
   const inWeek=mon=>data.filter(b=>b.datum>=mon&&b.datum<=addDays(mon,6));
   let h=`<div class="card"><div class="filters">
-    <div><label>Receptura</label><select onchange="A.hf(this.value)"><option value="">Všechny receptury</option>${recNames.map(n=>`<option value="${esc(n)}"${f.rec===n?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
-    <div class="row"><button class="btn gray" onclick="A.hreset()">✖ Zrušit filtr</button><button class="btn alt" onclick="A.export()">📥 Excel</button></div>
+    <div class="f"><label for="h-rec">Receptura</label><select id="h-rec" onchange="A.hf(this.value)"><option value="">Všechny receptury</option>${recNames.map(n=>`<option value="${esc(n)}"${f.rec===n?' selected':''}>${esc(n)}</option>`).join('')}</select></div>
+    <button type="button" class="btn out" onclick="A.hreset()">${ic('x')}Zrušit filtr</button><button type="button" class="btn sec" onclick="A.export()">${ic('excel')}Excel</button>
   </div></div>`;
-  h+=`<div class="pager"><button class="btn" onclick="A.hoff(1)" aria-label="Starší týdny">◀ starší</button><div class="info">Týdny</div><button class="btn" onclick="A.hoff(-1)"${f.off<=0?' disabled':''} aria-label="Novější týdny">novější ▶</button></div><div class="weeks">`;
+  h+=`<div class="pager"><button type="button" class="btn out" onclick="A.hoff(1)" aria-label="Starší týdny">${ic('left')}starší</button><div class="info">Týdny</div><button type="button" class="btn out" onclick="A.hoff(-1)"${f.off<=0?' disabled':''} aria-label="Novější týdny">novější${ic('right')}</button></div><div class="weeks">`;
   for(let k=0;k<3;k++){
     const n=f.off+k,mon=addDays(cur,-7*n),l=inWeek(mon),kg=l.reduce((s,b)=>s+(+b.kg||0),0);
     const title=n===0?'Tento týden':(n===1?'Minulý týden':'Týden '+isoWeek(mon));
     const sun=addDays(mon,6);
-    h+=`<div class="wtile${f.sel===mon?' active':''}" onclick="A.hwk('${mon}')"><div class="gname">${title}</div><div class="gmeta">týden ${isoWeek(mon)} · ${fmtD(mon).slice(0,-5)} – ${fmtD(sun).slice(0,-5)}</div><div class="gmeta"><b>${l.length}</b> míchání · ${fmtNum(kg)} kg</div></div>`;
+    h+=`<button type="button" class="tile col" aria-pressed="${f.sel===mon}" onclick="A.hwk('${mon}')"><span class="wname">${title}</span><span class="gmeta">týden ${isoWeek(mon)} · ${fmtD(mon).slice(0,-5)} – ${fmtD(sun).slice(0,-5)}</span><span class="gmeta"><b style="color:var(--text)">${l.length}</b> míchání · ${fmtNum(kg)} kg</span></button>`;
   }
   h+='</div>';
   const wk=inWeek(f.sel);
   const days=Array.from(new Set(wk.map(b=>b.datum))).sort();
-  if(!days.length)return h+`<div class="empty">📭 V tomto týdnu zatím nic není</div>`;
+  if(!days.length)return h+`<div class="empty">${ic('kalendar',48)}V tomto týdnu zatím nic není</div>`;
   if(days.indexOf(f.day)<0)f.day=days[days.length-1];
-  h+='<div class="weeks days">'+days.map(d=>{
+  h+='<div class="days">'+days.map(d=>{
     const l=wk.filter(b=>b.datum===d),kg=l.reduce((s,b)=>s+(+b.kg||0),0);
-    return `<div class="wtile${f.day===d?' active':''}" onclick="A.hday('${d}')"><div class="gname">${dShort(d)}</div><div class="gmeta">${l.length} míchání · ${fmtNum(kg)} kg</div></div>`;
+    return `<button type="button" class="dtile" aria-pressed="${f.day===d}" onclick="A.hday('${d}')"><b>${dShort(d)}</b><small>${l.length} míchání · ${fmtNum(kg)} kg</small></button>`;
   }).join('')+'</div>';
   const l=wk.filter(b=>b.datum===f.day).sort((a,b)=>a.id-b.id);
   const kg=l.reduce((s,b)=>s+(+b.kg||0),0);
-  h+=`<div class="dayhead"><span>${esc(dayName(f.day))}</span><span class="sum">${l.length} míchání · ${fmtNum(kg)} kg</span><button class="btn alt" onclick="A.openDay('${f.day}')">Otevřít tiskopis</button></div><div class="cgrid">`;
+  h+=`<div class="dayhead"><span>${esc(dayName(f.day))}</span><span class="sum">${l.length} míchání · ${fmtNum(kg)} kg</span><button type="button" class="btn" onclick="A.openDay('${f.day}')">${ic('tiskopis')}Otevřít tiskopis</button></div><div class="cgrid">`;
   l.forEach(b=>{
-    const ing=(b.ingredience||[]).map(i=>`${esc(i.name)} ${fmtNum(i.mnozstvi)} ${esc(i.unit)}${i.datum&&!i.noDate?' (do '+fmtD(i.datum)+')':''}`).join(' · ');
-    h+=`<div class="bcard" onclick="A.edit(${b.id})">
-      <div class="bt"><b>${esc(b.vyrobek)}</b><span class="kg">${fmtNum(b.kg)} kg</span></div>
-      <div class="bm"><span class="badge">${esc(GROUPS[b.skupina]||'')}</span>${esc(b.receptura)}</div>
-      <div class="bm">Spotřeba: ${(b.spotreby||[]).map(fmtD).join(', ')||'—'} · Masíroval: ${esc(b.masiroval)}${b.autor?' · Zapsal: '+esc(b.autor):''}</div>
-      ${b.poznamka?`<div class="bm"><i>${esc(b.poznamka)}</i></div>`:''}
-      <div class="bi">${ing||'<i>bez surovin</i>'}</div></div>`;
+    const ing=(b.ingredience||[]).map(i=>`<span><span>${esc(i.name)}</span><span><b>${fmtNum(i.mnozstvi)} ${esc(i.unit)}</b>${i.datum&&!i.noDate?' <small>do '+fmtD(i.datum)+'</small>':''}</span></span>`).join('');
+    h+=`<button type="button" class="bcard" onclick="A.edit(${b.id})">
+      <span class="bt"><b>${esc(b.vyrobek)}</b><span class="kg">${fmtNum(b.kg)} kg</span></span>
+      <span class="bm"><span class="badge">${esc(GROUPS[b.skupina]||'')}</span>${esc(b.receptura)}</span>
+      <span class="bm">Spotřeba: ${(b.spotreby||[]).map(fmtD).join(', ')||'—'} · Masíroval: ${esc(b.masiroval)}${b.autor?' · Zapsal: '+esc(b.autor):''}</span>
+      ${b.poznamka?`<span class="bm"><i>${esc(b.poznamka)}</i></span>`:''}
+      <span class="bi">${ing||'<i>bez surovin</i>'}</span></button>`;
   });
   return h+'</div>';
 }
@@ -299,16 +370,17 @@ function viewSur(){
   SURL=Object.keys(info).filter(n=>info[n].dated).map(n=>({n:n,d:SDAT[n]||'',l:last[n]}));
   SURL.sort((a,b)=>a.d&&b.d?(a.d<b.d?-1:(a.d>b.d?1:a.n.localeCompare(b.n,'cs'))):(a.d?-1:(b.d?1:a.n.localeCompare(b.n,'cs'))));
   const t=todayStr(),soon=addDays(t,7);
-  let h=`<div class="card"><h2>Datum spotřeby surovin</h2><p class="hint">Datum, které se předvyplní při dalším míchání. Když přijde nová dodávka, přepiš ho tady. Seřazeno od nejbližšího data. <span style="color:var(--danger);font-weight:bold">Červeně</span> je po datu spotřeby, <span style="color:#b36b00;font-weight:bold">oranžově</span> zbývá do 7 dnů.</p>`;
+  let h=`<div class="card"><h2>Datum spotřeby surovin</h2><p class="hint">Datum, které se předvyplní při dalším míchání. Když přijde nová dodávka, přepiš ho tady. Seřazeno od nejbližšího data. <b style="color:var(--exp)">Červeně</b> je po datu spotřeby, <b style="color:var(--soon)">oranžově</b> zbývá do 7 dnů.</p>`;
   if(!SURL.length)return h+'<div class="empty">Zatím nejsou žádné suroviny.</div></div>';
-  h+='<div class="surgrid">';
+  h+='<div class="surlist">';
   SURL.forEach((x,i)=>{
     const st=!x.d?'':(x.d<t?'exp':(x.d<=soon?'soon':''));
     const rest=x.d?Math.round((parseD(x.d)-parseD(t))/864e5):null;
     const dn=n=>n===1?'den':(n>=2&&n<=4?'dny':'dní');
     const note=!x.d?'datum není zadané':(rest<0?'po datu spotřeby o '+(-rest)+' '+dn(-rest):(rest===0?'dnes končí':'zbývá '+rest+' '+dn(rest)));
-    h+=`<div class="surrow ${st}"><div class="surn"><b>${esc(x.n)}</b><small>${note}${x.l?' · naposledy '+fmtD(x.l.d)+' ('+esc(x.l.r)+')':''}</small></div>
-      <input type="date" value="${esc(x.d)}" onchange="A.surDate(${i},this.value)"><button class="mini" onclick="A.surDate(${i},'')" aria-label="Smazat datum">✕</button></div>`;
+    const tag=st==='exp'?`<span class="stag">${ic('pozor',18)}po datu</span>`:(st==='soon'?'<span class="stag">brzy končí</span>':'');
+    h+=`<div class="surrow ${st}"><div class="surn"><div class="sh"><b>${esc(x.n)}</b>${tag}</div><small>${note}${x.l?' · naposledy '+fmtD(x.l.d)+' ('+esc(x.l.r)+')':''}</small></div>
+      <span class="dwrap${x.d?'':' prazdne'}"><input type="date" value="${esc(x.d)}" aria-label="Datum spotřeby: ${esc(x.n)}" onchange="A.surDate(${i},this.value)"></span>${xBtn(`A.surDate(${i},'')`,'Smazat datum')}</div>`;
   });
   return h+'</div></div>';
 }
@@ -317,64 +389,61 @@ function viewSur(){
 function recTile(r,i){
   const fav=FAV.indexOf(r.name)>=0;
   const fk=r.fixKgs&&r.fixKgs.length?` · pevně ${r.fixKgs.join('/')} kg`:'';
-  return `<div class="rt"><button class="star${fav?' on':''}" onclick="A.fav(${i})" aria-label="Oblíbená">${fav?'⭐':'☆'}</button>
-    <div class="rn" onclick="A.recEdit(${i})"><b>${esc(r.name)}</b><small>${r.ingByVyr?'vlastní suroviny u každého výrobku':r.ingredience.length+' surovin'} · ${r.vyrobky.length} výrobků${fk}</small></div></div>`;
+  return `<div class="rt"><button type="button" class="star${fav?' on':''}" onclick="A.fav(${i})" aria-label="Oblíbená receptura" aria-pressed="${fav}">${ic('star',30)}</button>
+    <button type="button" class="rn" onclick="A.recEdit(${i})"><b>${esc(r.name)}</b><small>${r.ingByVyr?'vlastní suroviny u každého výrobku':r.ingredience.length+' surovin'} · ${r.vyrobky.length} výrobků${fk}</small></button></div>`;
 }
 function viewNast(){
-  let h=`<div class="card"><h2>Receptury</h2>
-    <p class="hint">Klepnutím na ☆ označíš oblíbenou recepturu (v seznamu bude nahoře). Klepnutím na název recepturu upravíš.</p>
-    <button class="btn" onclick="A.recNew()">＋ Přidat recepturu</button>`;
+  let h=`<div class="card"><div class="cardhead"><h2>Receptury</h2><button type="button" class="btn" onclick="A.recNew()">${ic('plus')}Přidat recepturu</button></div>
+    <p class="hint">Klepnutím na hvězdu označíš oblíbenou recepturu (v seznamu bude nahoře). Klepnutím na název recepturu upravíš.</p>`;
   Object.keys(GROUPS).forEach(g=>{
     const l=RECS.map((r,i)=>({r:r,i:i})).filter(x=>x.r.skupina===g);
     h+=`<h3>${GROUPS[g]}</h3><div class="rgrid">${l.map(x=>recTile(x.r,x.i)).join('')||'<div class="hint">zatím žádné</div>'}</div>`;
   });
-  h+=`</div><div class="card"><h2>Záloha receptur</h2>
+  h+=`</div><div class="two"><div class="card"><h2>Záloha receptur</h2>
     <p class="hint">Uloží všechny receptury (suroviny, množství, výrobky, poznámky a oblíbené) do souboru. Soubor můžeš poslat k úpravě nebo ho načíst na jiném zařízení. Načtení receptur je chráněné heslem a přepíše stávající receptury.</p>
-    <div class="row"><button class="btn alt" onclick="A.recExport()">💾 Uložit receptury do souboru</button><button class="btn" onclick="A.recImport()">📂 Načíst receptury ze souboru</button></div>
+    <div class="row"><button type="button" class="btn sec" onclick="A.recExport()">${ic('ulozit')}Uložit receptury do souboru</button><button type="button" class="btn out" onclick="A.recImport()">${ic('nahrat')}Načíst receptury ze souboru</button></div>
     <input type="file" id="rec-file" accept=".json,application/json" style="display:none" onchange="A.recImportFile(this)"></div>
     <div class="card"><h2>Data</h2>
     <p class="hint">Záznamy jsou uložené online (${BATCHES.length} míchání) a každou noc se samy zálohují. Smazané míchání zmizí z výkazu, ale v historii změn zůstane. Excel obsahuje všechny záznamy včetně surovin a jejich dat spotřeby.</p>
-    <div class="row"><button class="btn alt" onclick="A.export()">📥 Export do Excelu</button></div></div>
-    <div class="card"><h2>Hesla</h2>
+    <div class="row"><button type="button" class="btn sec" onclick="A.export()">${ic('excel')}Export do Excelu</button></div></div></div>
+    <div class="two"><div class="card"><h2>Hesla</h2>
     <p class="hint"><b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Po změně hesla do appky se ostatní zařízení zeptají na nové heslo nejpozději zítra ráno.</p>
-    <div class="row"><button class="btn gray" onclick="A.pwChange('appka')">🔒 Změnit heslo do appky</button><button class="btn gray" onclick="A.pwChange('nastaveni')">🔒 Změnit heslo do Nastavení</button></div></div>
+    <div class="row"><button type="button" class="btn out" onclick="A.pwChange('appka')">${ic('lock')}Změnit heslo do appky</button><button type="button" class="btn out" onclick="A.pwChange('nastaveni')">${ic('lock')}Změnit heslo do Nastavení</button></div></div>
     <div class="card"><h2>Převod dat ze staré appky</h2>
     <p class="hint">Načte soubor <i>masirovani_stara_data_….json</i> ze zařízení, kde se dřív zapisovalo jen do prohlížeče: míchání, data surovin, receptury i oblíbené. Míchání, která už online jsou, se nezdvojí.</p>
-    <div class="row"><button class="btn" onclick="A.oldImport()">📂 Načíst data ze staré appky</button></div>
-    <input type="file" id="old-file" accept=".json,application/json" style="display:none" onchange="A.oldImportFile(this)"></div>`;
+    <div class="row"><button type="button" class="btn out" onclick="A.oldImport()">${ic('nahrat')}Načíst data ze staré appky</button></div>
+    <input type="file" id="old-file" accept=".json,application/json" style="display:none" onchange="A.oldImportFile(this)"></div></div>`;
   return h;
 }
 function pwHTML(ktere){
   const n=ktere==='appka'?'heslo do appky':'heslo do Nastavení';
-  return `<div class="panel" style="max-width:480px;margin-top:80px"><div class="ph"><h2>🔒 Změnit ${n}</h2><button class="x" onclick="A.edClose()">✕</button></div><div class="body">
+  return `<div class="panel small"><div class="ph"><h2>${ic('lock',28)}Změnit ${n}</h2>${xBtn('A.edClose()','Zavřít')}</div><div class="body">
   <div id="pw-err" class="err" style="display:none"></div>
   <p class="hint">Aspoň 4 znaky. Heslo do appky a do Nastavení musí být rozdílné.</p>
-  <label>Nové ${n}</label>${pwInput('pw-1','new-password',"A.pwSave('"+ktere+"')")}
-  <label>Nové ${n} znovu</label>${pwInput('pw-2','new-password',"A.pwSave('"+ktere+"')")}
-  </div><div class="foot"><button class="btn" id="pw-btn" onclick="A.pwSave('${ktere}')">Uložit heslo</button><span class="sp2"></span><button class="btn gray" onclick="A.edClose()">Zrušit</button></div></div>`;
+  <label for="pw-1">Nové ${n}</label>${pwInput('pw-1','new-password',"A.pwSave('"+ktere+"')")}
+  <label for="pw-2">Nové ${n} znovu</label>${pwInput('pw-2','new-password',"A.pwSave('"+ktere+"')")}
+  </div><div class="foot"><button type="button" class="btn" id="pw-btn" onclick="A.pwSave('${ktere}')">${ic('save')}Uložit heslo</button><span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
 }
 
 /* ================= vykreslení ================= */
+const TABS={tiskopis:'Tiskopis',historie:'Historie',suroviny:'Suroviny',nastaveni:'Nastavení'};
+$('#nav').innerHTML='<div class="navdoc">Z-D-01-05</div>'+Object.keys(TABS).map(t=>
+  `<button type="button" class="navi" data-tab="${t}" onclick="A.tab('${t}')"><span class="ico">${ic(t,30)}</span>${TABS[t]}</button>`).join('');
+document.querySelector('.top .btn').innerHTML=ic('lock')+'Odhlásit';
 function render(){
   if(!READY)return;
   const y=window.scrollY;
-  document.querySelectorAll('.tab').forEach(t=>t.classList.toggle('active',t.dataset.tab===S.tab));
+  document.querySelectorAll('.navi').forEach(t=>{if(t.dataset.tab===S.tab)t.setAttribute('aria-current','page');else t.removeAttribute('aria-current');});
+  $('#nadpis').textContent=TABS[S.tab];
   $('#view').innerHTML=S.tab==='tiskopis'?viewTisk():(S.tab==='historie'?viewHist():(S.tab==='suroviny'?viewSur():viewNast()));
   renderPrint();
   window.scrollTo(0,y);
 }
-$('#view').addEventListener('click',function(e){
-  if(S.tab!=='tiskopis')return;
-  const td=e.target.closest('td[data-i]');
-  if(!td)return;
-  const idx=+td.dataset.i,list=dayBatches(S.day,S.group);
-  if(idx<list.length)openEditor(list[idx].id);else if(idx===list.length)openEditor(null);
-});
 
 /* ================= přihlášení: heslo do appky (každý den) + heslo do Nastavení ================= */
 const DEN_KEY='mas_den_prihlaseni';
 let unlockUntil=0,authCb=null;
-const pwInput=(id,ac,enter)=>`<input type="password" id="${id}" autocomplete="${ac}" style="width:100%;font-size:22px;min-height:52px;padding:10px 14px;border:2px solid var(--border);border-radius:8px;margin-bottom:12px" onkeydown="if(event.key==='Enter')${enter}">`;
+const pwInput=(id,ac,enter)=>`<input type="password" class="pw" id="${id}" autocomplete="${ac}" onkeydown="if(event.key==='Enter')${enter}">`;
 
 function ukazLogin(prvni,msg){
   READY=false;
@@ -382,24 +451,24 @@ function ukazLogin(prvni,msg){
   if(!o){o=document.createElement('div');o.id='login';o.className='overlay';o.style.zIndex=90;o.style.background='var(--bg)';document.body.appendChild(o);}
   o.style.display='flex';
   o.innerHTML=prvni
-    ?`<div class="panel" style="max-width:520px;margin-top:40px"><div class="ph"><h2>🔒 První spuštění – nastav hesla</h2></div><div class="body">
+    ?`<div class="panel login"><div class="ph"><h2>${ic('lock',28)}První spuštění – nastav hesla</h2></div><div class="body">
       <div id="login-err" class="err" style="display:none"></div>
       <p class="hint">Appka je online a chrání ji dvě hesla. <b>Heslo do appky</b> zadávají všichni jednou ráno. <b>Heslo do Nastavení</b> chrání receptury. Musí být rozdílná, aspoň 4 znaky. Tohle okno se ukáže jen jednou.</p>
-      <label>Heslo do appky</label>${pwInput('pw-a1','new-password','A.setupOk()')}
-      <label>Heslo do appky znovu</label>${pwInput('pw-a2','new-password','A.setupOk()')}
-      <label style="margin-top:6px">Heslo do Nastavení</label>${pwInput('pw-n1','new-password','A.setupOk()')}
-      <label>Heslo do Nastavení znovu</label>${pwInput('pw-n2','new-password','A.setupOk()')}
-      </div><div class="foot"><button class="btn" id="login-btn" onclick="A.setupOk()">Uložit hesla a vstoupit</button></div></div>`
-    :`<div class="panel" style="max-width:480px;margin-top:80px"><div class="ph"><h2>🥩 Denní výkaz masírování</h2></div><div class="body">
+      <label for="pw-a1">Heslo do appky</label>${pwInput('pw-a1','new-password','A.setupOk()')}
+      <label for="pw-a2">Heslo do appky znovu</label>${pwInput('pw-a2','new-password','A.setupOk()')}
+      <label for="pw-n1" style="margin-top:6px">Heslo do Nastavení</label>${pwInput('pw-n1','new-password','A.setupOk()')}
+      <label for="pw-n2">Heslo do Nastavení znovu</label>${pwInput('pw-n2','new-password','A.setupOk()')}
+      </div><div class="foot"><button type="button" class="btn" id="login-btn" onclick="A.setupOk()">${ic('save')}Uložit hesla a vstoupit</button></div></div>`
+    :`<div class="panel small"><div class="ph"><h2>${ic('lock',28)}Denní výkaz masírování</h2><span class="sub mono">Z-D-01-05</span></div><div class="body">
       <div id="login-err" class="err" style="display:none">${esc(msg||'')}</div>
       <p class="hint">Zadej heslo do appky. Přihlášení platí do půlnoci, zítra ráno se appka zeptá znovu.</p>
-      <label>Heslo</label>${pwInput('pw-login','current-password','A.loginOk()')}
-      </div><div class="foot"><button class="btn" id="login-btn" onclick="A.loginOk()">Vstoupit</button></div></div>`;
+      <label for="pw-login">Heslo</label>${pwInput('pw-login','current-password','A.loginOk()')}
+      </div><div class="foot"><button type="button" class="btn" id="login-btn" onclick="A.loginOk()">${ic('lock')}Vstoupit</button></div></div>`;
   if(msg)document.getElementById('login-err').style.display='block';
   setTimeout(()=>{const e=o.querySelector('input');if(e)e.focus();},50);
 }
 function skryjLogin(){const o=document.getElementById('login');if(o){o.style.display='none';o.innerHTML='';}}
-const loginBusy=on=>{const b=document.getElementById('login-btn');if(b){b.disabled=on;b.textContent=on?'Chvilku…':b.textContent;}};
+const loginBusy=on=>{const b=document.getElementById('login-btn');if(!b)return;if(on&&!b.dataset.orig)b.dataset.orig=b.innerHTML;b.disabled=on;b.innerHTML=on?'Chvilku…':(b.dataset.orig||b.innerHTML);};
 
 async function start(){
   const ses=(await sb.auth.getSession()).data.session;
@@ -414,7 +483,7 @@ async function start(){
   catch(e){
     const m=chyba(e);
     if(/Přihlášení/.test(m)){await sb.auth.signOut();ukazLogin(false,'Přihlášení vypršelo, zadej heslo znovu.');return;}
-    $('#view').innerHTML=`<div class="card"><div class="err">${esc(m.replace('Nic se neuložilo','Data se nenačetla'))}</div><button class="btn" onclick="A.znovu()">Zkusit znovu</button></div>`;
+    $('#view').innerHTML=`<div class="card"><div class="err">${esc(m.replace('Nic se neuložilo','Data se nenačetla'))}</div><button type="button" class="btn" onclick="A.znovu()">${ic('right')}Zkusit znovu</button></div>`;
     return;
   }
   skryjLogin();READY=true;
@@ -450,11 +519,11 @@ function needAuth(cb){
   let o=document.getElementById('auth');
   if(!o){o=document.createElement('div');o.id='auth';o.className='overlay';o.style.zIndex=70;document.body.appendChild(o);}
   o.style.display='flex';
-  o.innerHTML=`<div class="panel" style="max-width:480px;margin-top:80px"><div class="ph"><h2>🔒 Heslo do Nastavení</h2><button class="x" onclick="A.authClose()">✕</button></div><div class="body">
+  o.innerHTML=`<div class="panel small"><div class="ph"><h2>${ic('lock',28)}Heslo do Nastavení</h2>${xBtn('A.authClose()','Zavřít')}</div><div class="body">
   <div id="auth-err" class="err" style="display:none"></div>
   <p class="hint">Nastavení a úpravy receptur jsou chráněné druhým heslem. Po zadání zůstane odemčeno 10 minut.</p>
-  <label>Heslo do Nastavení</label>${pwInput('auth-1','current-password','A.authOk()')}
-  </div><div class="foot"><button class="btn" id="auth-btn" onclick="A.authOk()">Odemknout</button><span class="sp2"></span><button class="btn gray" onclick="A.authClose()">Zrušit</button></div></div>`;
+  <label for="auth-1">Heslo do Nastavení</label>${pwInput('auth-1','current-password','A.authOk()')}
+  </div><div class="foot"><button type="button" class="btn" id="auth-btn" onclick="A.authOk()">${ic('lock')}Odemknout</button><span class="sp2"></span><button type="button" class="btn out" onclick="A.authClose()">${ic('x')}Zrušit</button></div></div>`;
   setTimeout(()=>{const e=document.getElementById('auth-1');if(e)e.focus();},50);
 }
 function authClose(){const o=document.getElementById('auth');if(o){o.style.display='none';o.innerHTML='';}authCb=null;}
@@ -483,7 +552,7 @@ function recOptions(sel){
   const opt=r=>`<option value="${esc(r.name)}"${r.name===sel?' selected':''}>${esc(r.name)}</option>`;
   const fav=RECS_.filter(r=>FAV.indexOf(r.name)>=0);
   let h='<option value="">Vyberte recepturu…</option>';
-  if(fav.length)h+=`<optgroup label="⭐ Oblíbené">${fav.map(opt).join('')}</optgroup>`;
+  if(fav.length)h+=`<optgroup label="Oblíbené">${fav.map(opt).join('')}</optgroup>`;
   const rest=RECS_.filter(r=>FAV.indexOf(r.name)<0);
   const plain=rest.filter(r=>!r.podskupina);
   if(plain.length)h+=`<optgroup label="${esc(GROUPS[ED.skupina]||'')}">${plain.map(opt).join('')}</optgroup>`;
@@ -502,15 +571,15 @@ function vyrobekHTML(){
 }
 function personHTML(field,label,list){
   const v=ED[field],custom=ED[field+'C']||(v&&list.indexOf(v)<0);
-  return `<div><label>${label} *</label>
-    <select onchange="A.person('${field}',this.value)"><option value="">Vyberte…</option>
+  return `<div><label for="ed-${field}-s">${label} *</label>
+    <select id="ed-${field}-s" onchange="A.person('${field}',this.value)"><option value="">Vyberte…</option>
     ${list.map(n=>`<option value="${esc(n)}"${!custom&&v===n?' selected':''}>${esc(n)}</option>`).join('')}
     <option value="__c"${custom?' selected':''}>Jiné jméno…</option></select>
     <input type="text" id="ed-${field}-c" placeholder="Zadej jméno" value="${custom?esc(v):''}" style="${custom?'':'display:none;'}margin-top:8px" oninput="A.personText('${field}',this.value)"></div>`;
 }
 function spHTML(){
-  return ED.spotreby.map((d,i)=>`<div class="sprow"><input type="date" value="${esc(d)}" oninput="A.sp(${i},this.value)">${ED.spotreby.length>1?`<button class="mini" onclick="A.spDel(${i})" aria-label="Odebrat datum">✕</button>`:''}</div>`).join('')
-    +(ED.spotreby.length<3?'<button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.spAdd()">＋ další datum spotřeby</button>':'');
+  return ED.spotreby.map((d,i)=>`<div class="sprow"><input type="date" value="${esc(d)}" aria-label="Datum spotřeby výrobku ${i+1}" oninput="A.sp(${i},this.value)">${ED.spotreby.length>1?xBtn(`A.spDel(${i})`,'Odebrat datum'):''}</div>`).join('')
+    +(ED.spotreby.length<3?`<button type="button" class="btn sec" onclick="A.spAdd()">${ic('plus')}další datum spotřeby</button>`:'');
 }
 function ingHTML(){
   if(!ED.receptura)return '<div class="hint">Nejdřív vyber recepturu.</div>';
@@ -519,35 +588,39 @@ function ingHTML(){
   if(!ED.ing.length)return `<div class="hint warn">${rec?'Tato receptura zatím nemá žádné suroviny. Doplň je v Nastavení → Receptury a pak míchání otevři znovu.':'Receptura už neexistuje, suroviny nejsou k dispozici.'}</div>`;
   const kg=parseNum(ED.kg);
   const exact=rec&&kg>0&&ingsFor(rec,ED.vyrobek).some(i=>i.fix&&i.fix[String(kg)]!=null&&i.fix[String(kg)]!=='');
-  return (exact?`<div class="hint" style="color:#8a5a00">✓ Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
+  return (exact?`<div class="hint ok">${ic('save',22)}Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
     `<div class="tblwrap"><table class="ing"><thead><tr><th>Surovina</th><th>Množství</th><th>Datum spotřeby suroviny</th></tr></thead><tbody>`+
-    ED.ing.map((i,ix)=>`<tr><td>${esc(i.name)}</td><td class="qty">${fmtNum(i.mnozstvi)} ${esc(i.unit)}</td><td>${i.noDate?'<span class="hint">—</span>':`<input type="date" value="${esc(i.datum||'')}" oninput="A.ingDate(${ix},this.value)">`}</td></tr>`).join('')+
+    ED.ing.map((i,ix)=>`<tr><td>${esc(i.name)}</td><td class="qty">${fmtNum(i.mnozstvi)} ${esc(i.unit)}</td><td${i.noDate?' class="nd"':''}>${i.noDate?'–':`<input type="date" value="${esc(i.datum||'')}" aria-label="Datum spotřeby: ${esc(i.name)}" oninput="A.ingDate(${ix},this.value)">`}</td></tr>`).join('')+
     '</tbody></table></div>';
 }
 function nesHTML(){
   const rec=RECS.find(r=>r.name===ED.receptura);
   if(!rec||!(rec.solNeso>0))return '';
-  return `<label style="display:flex;align-items:center;gap:14px;font-size:21px;color:var(--text);background:#fff4d6;border:2px solid #f0cf85;border-radius:10px;padding:14px;cursor:pointer"><input type="checkbox" style="width:30px;height:30px"${ED.nesolena?' checked':''} onchange="A.nes(this.checked)">Nesolená surovina (sůl ${fmtNum(rec.solNeso)} kg na 100 kg masa)</label>`;
+  return `<label class="nes"><input type="checkbox"${ED.nesolena?' checked':''} onchange="A.nes(this.checked)">Nesolená surovina (sůl ${fmtNum(rec.solNeso)} kg na 100 kg masa)</label>`;
 }
+const edSub=()=>`${esc(GROUPS[ED.skupina]||'')}${ED.datum?' · '+esc(dayName(ED.datum)):''}`;
 function editorHTML(){
   const isNew=ED.id===null;
-  return `<div class="panel"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'}</h2><button class="x" onclick="A.edClose()" aria-label="Zavřít">✕</button></div>
+  const note=(RECS.find(r=>r.name===ED.receptura)||{}).note;
+  return `<div class="panel"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
   <div class="body"><div id="ed-err" class="err" style="display:none"></div>
-    <div style="margin-bottom:14px;max-width:340px"><label>Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
+    <div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
     <div class="grid2">
-      <div><label>Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
+      <div><label for="ed-rec">Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
       <div><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>
     </div>
-    <label>Datum spotřeby výrobku * <span style="font-weight:normal">(u jednoho míchání může být víc dat)</span></label>
-    <div id="ed-sp" style="margin-bottom:14px">${spHTML()}</div>
-    <div style="margin-bottom:14px;max-width:340px"><label>Množství masa (kg) *</label><input type="text" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>
-    <div class="grid2">${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}</div>
-    <h3 style="margin-top:6px">Suroviny</h3>${(RECS.find(r=>r.name===ED.receptura)||{}).note?`<div class="hint warn">📝 ${esc(RECS.find(r=>r.name===ED.receptura).note)}</div>`:''}
+    <div class="fld"><label>Datum spotřeby výrobku * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
+    <div id="ed-sp" class="splist">${spHTML()}</div></div>
+    <div class="grid3">
+      <div><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>
+      ${personHTML('masiroval','Masíroval',MASIROVAL)}${personHTML('autor','Autor záznamu',AUTORI)}
+    </div>
+    <h3>Suroviny</h3>${note?`<div class="hint warn">${ic('poznamka',22)}<span>${esc(note)}</span></div>`:''}
     <div id="ed-ing">${ingHTML()}</div>
     <div id="ed-nes" style="margin-top:14px">${nesHTML()}</div>
-    <div style="margin-top:18px"><label>Poznámka</label><input type="text" id="ed-pozn" value="${esc(ED.poznamka)}" placeholder="Volitelná poznámka" oninput="A.set('poznamka',this.value)"></div>
+    <div style="margin-top:18px"><label for="ed-pozn">Poznámka</label><input type="text" id="ed-pozn" value="${esc(ED.poznamka)}" placeholder="Volitelná poznámka" oninput="A.set('poznamka',this.value)"></div>
   </div>
-  <div class="foot"><button class="btn" onclick="A.edSave()">💾 Uložit míchání</button>${isNew?'':'<button class="btn danger" onclick="A.edDel()">🗑 Smazat</button>'}<span class="sp2"></span><button class="btn gray" onclick="A.edClose()">Zrušit</button></div></div>`;
+  <div class="foot"><button type="button" class="btn" onclick="A.edSave()">${ic('save')}Uložit míchání</button>${isNew?'':`<button type="button" class="btn danger" onclick="A.edDel()">${ic('trash')}Smazat</button>`}<span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
 }
 function recalc(){
   const rec=RECS.find(r=>r.name===ED.receptura);
@@ -588,42 +661,42 @@ function openRecEditor(i){
   showOverlay(reHTML());
 }
 function reVyrHTML(){
-  return RE.vyrobky.map((v,i)=>`<div class="sprow"><input type="text" value="${esc(v)}" placeholder="Název výrobku" oninput="A.reVyr(${i},this.value)"><button class="mini" onclick="A.reVyrDel(${i})" aria-label="Odebrat">✕</button></div>`).join('')
-    +'<button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.reVyrAdd()">＋ přidat výrobek</button>';
+  return RE.vyrobky.map((v,i)=>`<div class="sprow"><input type="text" value="${esc(v)}" placeholder="Název výrobku" aria-label="Výrobek ${i+1}" oninput="A.reVyr(${i},this.value)">${xBtn(`A.reVyrDel(${i})`,'Odebrat výrobek')}</div>`).join('')
+    +`<button type="button" class="btn sec" onclick="A.reVyrAdd()">${ic('plus')}přidat výrobek</button>`;
 }
 function reIngHTML(){
   const ks=RE.fixKgs;
-  const per=`<label style="display:flex;align-items:center;gap:12px;font-size:19px;color:var(--text);margin-bottom:12px;cursor:pointer"><input type="checkbox" style="width:28px;height:28px"${RE.per?' checked':''} onchange="A.rePer(this.checked)">Každý výrobek má vlastní suroviny</label>`+
-    (RE.per?`<div style="margin-bottom:12px"><label>Suroviny výrobku:</label><select onchange="A.reSel(+this.value)">${RE.vyrobky.map((v,i)=>`<option value="${i}"${i===RE.sel?' selected':''}>${esc(v||'(bez názvu)')}</option>`).join('')}</select></div>`:'');
-  return per+`<div class="tblwrap"><table class="ing re"><thead><tr><th>Surovina</th><th>Jedn.</th><th>Na 100 kg</th>${ks.map((k,ki)=>`<th>Pevně ${fmtNum(k)} kg<button class="mini" onclick="A.reKgDel(${ki})" aria-label="Odebrat dávku">✕</button></th>`).join('')}<th>Bez data</th><th></th></tr></thead><tbody>`+
+  const per=`<label class="chk"><input type="checkbox"${RE.per?' checked':''} onchange="A.rePer(this.checked)">Každý výrobek má vlastní suroviny</label>`+
+    (RE.per?`<div class="fld" style="max-width:520px"><label for="re-sel">Suroviny výrobku:</label><select id="re-sel" onchange="A.reSel(+this.value)">${RE.vyrobky.map((v,i)=>`<option value="${i}"${i===RE.sel?' selected':''}>${esc(v||'(bez názvu)')}</option>`).join('')}</select></div>`:'');
+  return per+`<div class="tblwrap"><table class="ing re"><thead><tr><th>Surovina</th><th>Jedn.</th><th>Na 100 kg</th>${ks.map((k,ki)=>`<th><span class="thk">Pevně ${fmtNum(k)} kg<button type="button" class="ibtn sm" onclick="A.reKgDel(${ki})" aria-label="Odebrat dávku ${fmtNum(k)} kg">${ic('x',20)}</button></span></th>`).join('')}<th>Bez data</th><th></th></tr></thead><tbody>`+
     RE.ing.map((x,i)=>`<tr>
-      <td><input type="text" value="${esc(x.name)}" placeholder="Název" oninput="A.reI(${i},'name',this.value)"></td>
-      <td><select onchange="A.reI(${i},'unit',this.value)"><option value="kg"${x.unit==='kg'?' selected':''}>kg</option><option value="l"${x.unit==='l'?' selected':''}>l</option></select></td>
-      <td><input type="text" inputmode="decimal" value="${esc(x.per100)}" style="width:96px" oninput="A.reI(${i},'per100',this.value)"></td>
-      ${ks.map(k=>`<td><input type="text" inputmode="decimal" value="${esc(x.fix[String(k)]||'')}" style="width:96px" oninput="A.reFix(${i},'${k}',this.value)"></td>`).join('')}
-      <td style="text-align:center"><input type="checkbox"${x.noDate?' checked':''} onchange="A.reI(${i},'noDate',this.checked)"></td>
-      <td><button class="mini" onclick="A.reIngDel(${i})" aria-label="Odebrat surovinu">✕</button></td></tr>`).join('')+
-    `</tbody></table></div><div class="row" style="margin-top:10px"><button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.reIngAdd()">＋ přidat surovinu</button><button class="btn alt" style="min-height:46px;font-size:19px" onclick="A.reKgAdd()">＋ přidat pevnou dávku (kg)</button></div>`;
+      <td><input type="text" value="${esc(x.name)}" placeholder="Název" aria-label="Název suroviny" oninput="A.reI(${i},'name',this.value)"></td>
+      <td><select aria-label="Jednotka" onchange="A.reI(${i},'unit',this.value)"><option value="kg"${x.unit==='kg'?' selected':''}>kg</option><option value="l"${x.unit==='l'?' selected':''}>l</option></select></td>
+      <td><input type="text" inputmode="decimal" value="${esc(x.per100)}" style="width:110px" aria-label="Na 100 kg" oninput="A.reI(${i},'per100',this.value)"></td>
+      ${ks.map(k=>`<td><input type="text" inputmode="decimal" value="${esc(x.fix[String(k)]||'')}" style="width:110px" aria-label="Pevně ${fmtNum(k)} kg" oninput="A.reFix(${i},'${k}',this.value)"></td>`).join('')}
+      <td style="text-align:center"><input type="checkbox" aria-label="Bez data"${x.noDate?' checked':''} onchange="A.reI(${i},'noDate',this.checked)"></td>
+      <td>${xBtn(`A.reIngDel(${i})`,'Odebrat surovinu')}</td></tr>`).join('')+
+    `</tbody></table></div><div class="row" style="margin-top:12px"><button type="button" class="btn sec" onclick="A.reIngAdd()">${ic('plus')}přidat surovinu</button><button type="button" class="btn sec" onclick="A.reKgAdd()">${ic('plus')}přidat pevnou dávku (kg)</button></div>`;
 }
 function reHTML(){
   const isNew=RE.orig===null;
-  return `<div class="panel wide"><div class="ph"><h2>${isNew?'Nová receptura':'Receptura'}</h2><button class="x" onclick="A.edClose()" aria-label="Zavřít">✕</button></div>
+  return `<div class="panel wide"><div class="ph"><h2>${isNew?'Nová receptura':'Receptura'}</h2>${isNew?'':`<span class="sub">${esc(RE.orig)}</span>`}${xBtn('A.edClose()','Zavřít')}</div>
   <div class="body"><div id="re-err" class="err" style="display:none"></div>
     <div class="grid2">
-      <div><label>Název receptury *</label><input type="text" value="${esc(RE.name)}" oninput="A.reF('name',this.value)"></div>
-      <div><label>Skupina na tiskopisu</label><select onchange="A.reF('skupina',this.value)">${Object.keys(GROUPS).map(g=>`<option value="${g}"${RE.skupina===g?' selected':''}>${GROUPS[g]}</option>`).join('')}</select></div>
+      <div><label for="re-name">Název receptury *</label><input type="text" id="re-name" value="${esc(RE.name)}" oninput="A.reF('name',this.value)"></div>
+      <div><label for="re-sk">Skupina na tiskopisu</label><select id="re-sk" onchange="A.reF('skupina',this.value)">${Object.keys(GROUPS).map(g=>`<option value="${g}"${RE.skupina===g?' selected':''}>${GROUPS[g]}</option>`).join('')}</select></div>
     </div>
-    <div style="margin-bottom:10px"><label>Podskupina v seznamu při zadávání (např. Helifood; nech prázdné, když žádná)</label><input type="text" value="${esc(RE.podskupina)}" style="max-width:340px" oninput="A.reF('podskupina',this.value)"></div>
-    <div style="margin-bottom:6px"><label>Poznámka k dávkování (zobrazí se při zadání míchání)</label><input type="text" value="${esc(RE.note)}" oninput="A.reF('note',this.value)"></div>
-    <div style="margin-bottom:6px"><label>Sůl pro nesolenou surovinu (kg na 100 kg masa) — když vyplníš, při zadání míchání se objeví pole „Nesolená surovina“</label><input type="text" inputmode="decimal" value="${esc(RE.solNeso)}" style="max-width:200px" oninput="A.reF('solNeso',this.value)"></div>
+    <div class="fld"><label for="re-pod">Podskupina v seznamu při zadávání (např. Helifood; nech prázdné, když žádná)</label><input type="text" id="re-pod" value="${esc(RE.podskupina)}" style="max-width:380px" oninput="A.reF('podskupina',this.value)"></div>
+    <div class="fld"><label for="re-note">Poznámka k dávkování (zobrazí se při zadání míchání)</label><input type="text" id="re-note" value="${esc(RE.note)}" oninput="A.reF('note',this.value)"></div>
+    <div class="fld"><label for="re-sol">Sůl pro nesolenou surovinu (kg na 100 kg masa) — když vyplníš, při zadání míchání se objeví pole „Nesolená surovina“</label><input type="text" id="re-sol" inputmode="decimal" value="${esc(RE.solNeso)}" style="max-width:220px" oninput="A.reF('solNeso',this.value)"></div>
     <h3>Výrobky z této receptury</h3>
     <div class="hint">Jeden název se při zadání míchání doplní sám, při víc názvech se nabídne výběr.</div>
-    <div id="re-vyr">${reVyrHTML()}</div>
+    <div id="re-vyr" class="vlist">${reVyrHTML()}</div>
     <h3>Suroviny</h3>
     <div class="hint">„Na 100 kg“ je základ pro přepočet na jiné množství masa. Pokud se má pro určité množství (třeba 100 nebo 150 kg) vážit vždy přesně dané množství, přidej „pevnou dávku“ a vyplň ji. U vyplněných dávek se použijí tato čísla místo přepočtu.</div>
     <div id="re-ing">${reIngHTML()}</div>
   </div>
-  <div class="foot"><button class="btn" onclick="A.reSave()">💾 Uložit recepturu</button>${isNew?'':'<button class="btn danger" onclick="A.reDel()">🗑 Smazat</button>'}<span class="sp2"></span><button class="btn gray" onclick="A.edClose()">Zrušit</button></div></div>`;
+  <div class="foot"><button type="button" class="btn" onclick="A.reSave()">${ic('save')}Uložit recepturu</button>${isNew?'':`<button type="button" class="btn danger" onclick="A.reDel()">${ic('trash')}Smazat</button>`}<span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
 }
 
 /* ================= export do Excelu ================= */
@@ -738,8 +811,9 @@ window.A={
 
   /* --- várka --- */
   edit(id){openEditor(id);},
+  add(){openEditor(null);},
   edClose(){closeOverlay();},
-  set(f,v){ED[f]=v;},
+  set(f,v){ED[f]=v;if(f==='datum'){const s=document.getElementById('ed-sub');if(s)s.innerHTML=edSub();}},
   kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
   nes(v){ED.nesolena=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
   rec(name){
