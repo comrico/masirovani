@@ -111,7 +111,7 @@ const sbA=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-nastaveni',
 
 function ingsFor(rec,vyr){return rec.ingByVyr?(rec.ingByVyr[vyr]||[]):rec.ingredience;}
 const prazdny=()=>Object.create(null);   // slovník bez zděděných klíčů (název „constructor“ apod. nic nerozbije)
-let RECS=[],FAV=[],SDAT=prazdny(),SPOR=prazdny(),BATCHES=[],PRIP=[],SUR=null;   // PRIP = rozpracované přípravy míchání (vlastní tabulka – do výkazu, tisku ani Excelu se nepočítají); SUR = uložený seznam surovin (Nastavení → Seznam surovin)
+let RECS=[],FAV=[],RPOR=[],SDAT=prazdny(),SPOR=prazdny(),BATCHES=[],PRIP=[],SUR=null;   // PRIP = rozpracované přípravy míchání (vlastní tabulka – do výkazu, tisku ani Excelu se nepočítají); SUR = uložený seznam surovin (Nastavení → Seznam surovin)
 let READY=false,CEKA=false,ZIVE=null;
 const NAME_FIX={'30%':'Nástřik 30%','Final 30%':'Nástřik 30%','Nástřík 30%':'Nástřik 30%'};
 
@@ -168,6 +168,7 @@ async function nactiVse(){
   const m=prazdny();n.data.forEach(r=>{m[r.klic]=r.data;});
   RECS=cisteRecs(m.receptury);
   FAV=texty(m.oblibene);
+  RPOR=texty(m.poradi_receptur);   // pořadí dlaždic receptur v novém míchání
   nastavLidi(m.lide);
   SUR=cistySeznam(m.suroviny);
   const s=await sb.from('suroviny_datumy').select('nazev,datum,poradi');if(s.error)throw s.error;
@@ -243,8 +244,10 @@ function zive(){
     .on('postgres_changes',{event:'*',schema:'public',table:'nastaveni'},p=>{
       const r=p.new;if(!r)return;
       if(r.klic==='receptury')RECS=cisteRecs(r.data);else if(r.klic==='oblibene')FAV=texty(r.data);
+      else if(r.klic==='poradi_receptur')RPOR=texty(r.data);
       else if(r.klic==='lide')nastavLidi(r.data);
       else if(r.klic==='suroviny')SUR=cistySeznam(r.data);
+      if(ED&&ED.krok===1&&!DRAG)k1Obnov();   // otevřený výběr receptury hned ukáže nové pořadí / oblíbené z jiného zařízení
       prekresli();
     })
     .subscribe(st=>{if(st==='SUBSCRIBED'){if(bylo)dozen();bylo=true;}});   // znovu připojeno po výpadku → dohnat, co mezitím uteklo
@@ -531,7 +534,11 @@ function dragStart(e,grip){
   document.addEventListener('pointermove',mv,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);
   DRAG.raf=requestAnimationFrame(scroll);
 }
-document.addEventListener('pointerdown',e=>{const g=e.target.closest&&e.target.closest('.surrow .grip');if(g)dragStart(e,g);});
+document.addEventListener('pointerdown',e=>{
+  if(!e.target.closest)return;
+  const g=e.target.closest('.surrow .grip');if(g){dragStart(e,g);return;}
+  const d=e.target.closest('#ed-rz.usp .rdl');if(d)dlDragStart(e,d);
+});
 
 /* ================= seznam surovin =================
    Uložený seznam (nastaveni.suroviny) + cokoli, co je v recepturách nebo v datech spotřeby a v seznamu zatím chybí.
@@ -628,7 +635,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='20. 12. 2026 · appka verze 24 (příprava míchání má svůj den)';
+const NAVOD_STAV='20. 12. 2026 · appka verze 25 (nové míchání ve dvou krocích, dlaždice receptur)';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -678,7 +685,13 @@ function viewNavod(){
 
   h+=sec('michani','5. Nové míchání a úprava',`
     <p>Tlačítko <b>Přidat míchání</b> otevře okno ve skupině, která je právě vybraná (u Stripsů červené). Datum masírování se předvyplní podle zobrazeného dne.</p>
-    <ol><li><b>Receptura</b> – nabízí jen receptury dané skupiny; oblíbené (hvězda) nahoře, pak podle podskupin. U <b>Stripsů</b> jsou receptury jako dlaždice – jedno klepnutí vybere recepturu i výrobek (výběr výrobku se ukáže, jen když jich má receptura víc).</li>
+    <p><b>Ostatní výrobky mají okno ve dvou krocích</b> (nahoře je vidět, ve kterém jsi, a dá se mezi nimi přepínat – nic vyplněného se neztratí):</p>
+    <ul><li><b>Krok 1 – Receptura a výrobek:</b> datum masírování a všechny receptury skupiny jako <b>dlaždice</b>. Nahoře je rámeček <b>Oblíbené</b>, pod ním ostatní receptury. Klepnutí recepturu vybere. Když má receptura <b>víc výrobků</b> (na dlaždici je jejich počet), rozbalí se hned pod jejím řádkem dlaždice výrobků a jeden se vybere; receptura s jedním výrobkem je hotová jedním klepnutím. Dole je <b>Další krok</b> – jde zmáčknout, až je vybraná receptura i výrobek, a vedle něj appka píše, co je vybráno nebo co ještě chybí.</li>
+    <li><b>Uspořádat</b> (tlačítko vpravo nad dlaždicemi): zapne přetahování. Dlaždice jde přesouvat mezi sebou (pořadí) a do rámečku Oblíbené nebo z něj ven. Ukládá se samo po každém přesunu, platí <b>pro všechna zařízení</b> a nechce heslo do Nastavení. Tlačítkem <b>Hotovo</b> se přetahování vypne; dokud je zapnuté, klepnutí nic nevybírá, takže se nic nepřesune omylem. Hvězdy v Nastavení ukazují totéž.</li>
+    <li><b>Krok 2 – Maso, kdo míchal, suroviny:</b> nahoře řádek s vybranou recepturou, výrobkem a dnem a tlačítkem <b>Změnit</b> (vrátí do kroku 1); pod ním vše popsané níže a <b>Uložit míchání</b>.</li>
+    <li>Úprava hotového míchání a otevřená příprava se otevřou rovnou v kroku 2. Stejné dva kroky má i nová příprava míchání.</li>
+    <li><b>Stripsy zůstávají na jedné stránce</b> (mají jen pár receptur): dlaždice receptur a pod nimi hned maso, kdo míchal a suroviny.</li></ul>
+    <ol><li><b>Receptura</b> – nabízí jen receptury dané skupiny. U <b>Stripsů</b> jedno klepnutí na dlaždici vybere recepturu i výrobek (výběr výrobku se ukáže, jen když jich má receptura víc).</li>
     <li><b>Výrobek</b> – když má receptura jen jeden, doplní se sám.</li>
     <li><b>Maso</b>: datum spotřeby masa (až 3 data; u nového míchání se předvyplní z posledního míchání stejné receptury) a množství masa v kg. Tlačítka s <b>oblíbenými množstvími</b> receptury (nastavují se v receptuře) a vedle pole na jiné množství; Stripsy bez vlastních množství mají 100 a 150 kg.</li>
     <li><b>Kdo míchal</b>: Masíroval a Autor záznamu – výběr ze seznamu jmen, předvyplní se podle posledního míchání; „Jiné jméno…“ dovolí napsat jiné.</li>
@@ -692,7 +705,7 @@ function viewNavod(){
     <li>Na tabletu se datum vybírá rolovacím kolečkem (den – měsíc – rok, měsíc jako „Leden – 01“).</li></ul>
     <h3>Příprava míchání (rozpracované míchání)</h3>
     <p>Slouží k tomu, aby se míchání dalo nachystat předem – třeba den dopředu – a dokončil ho ten, kdo opravdu míchá.</p>
-    <ol><li>Žluté tlačítko <b>Příprava míchání</b> otevře okno jako u nového míchání. Jako první se vybírá <b>den, na který příprava je</b>: rychlá tlačítka <b>Dnes</b> a <b>Zítra</b>, vedle pole na jiné datum (třeba za týden). Předvybraný je zobrazený den; den v minulosti zadat nejde.</li>
+    <ol><li>Žluté tlačítko <b>Příprava míchání</b> otevře okno jako u nového míchání (u Ostatních výrobků ve stejných dvou krocích). Jako první se vybírá <b>den, na který příprava je</b>: rychlá tlačítka <b>Dnes</b> a <b>Zítra</b>, vedle pole na jiné datum (třeba za týden). Předvybraný je zobrazený den; den v minulosti zadat nejde.</li>
     <li>Povinný je jen <b>den, receptura, výrobek a autor záznamu</b>. Datum spotřeby masa, množství masa a kdo míchal můžou zůstat prázdné (datum spotřeby masa se tu nepředvyplňuje). Místo „Uložit míchání“ je tu <b>Uložit přípravu</b>.</li>
     <li>Po uložení appka zůstane na zobrazeném dni. Když je příprava na jiný den, napíše to („uložena na zítra 21. 12.“) a karta se ukáže až po přepnutí na ten den.</li>
     <li>Příprava pak na svém dni visí jako <b>žlutá karta</b> vlevo – je na ní výrobek, množství masa (když je zadané, i spočítané suroviny), „Spotřeba masa: doplnit“, kdo a kdy ji připravil.</li>
@@ -724,8 +737,8 @@ function viewNavod(){
   h+=sec('nastaveni','9. Nastavení',`
     <p>Vstup chrání heslo do Nastavení. Nahoře záložky <b>Receptury</b>, <b>Seznam surovin</b> a <b>Jak appka funguje</b>.</p>
     <h3>Receptury</h3>
-    <ul><li>Receptury podle skupin; hvězda = oblíbená (nahoře při výběru v míchání).</li>
-    <li>Úprava receptury: název, skupina na tiskopisu, podskupina (třídění při výběru), poznámka k dávkování, sůl pro nesolenou surovinu, seznam výrobků, oblíbená množství masa, suroviny.</li>
+    <ul><li>Receptury podle skupin; hvězda = oblíbená (v novém míchání je v rámečku Oblíbené). Oblíbené a pořadí dlaždic jde měnit i přímo v novém míchání tlačítkem Uspořádat.</li>
+    <li>Úprava receptury: název, skupina na tiskopisu, podskupina (píše se malým písmem na dlaždici receptury a určuje výchozí pořadí dlaždic), poznámka k dávkování, sůl pro nesolenou surovinu, seznam výrobků, oblíbená množství masa, suroviny.</li>
     <li><b>Oblíbená množství masa</b> (např. 60, 80, 220 kg) – při zadání míchání se nabídnou jako tlačítka; suroviny se přepočtou podle „Na 100 kg“. Liší se od pevné dávky: pevná dávka určuje přesná čísla surovin pro dané kg, oblíbené množství je jen rychlá volba.</li>
     <li>Suroviny se přidávají tlačítkem <b>přidat surovinu</b> – otevře okno se seznamem všech surovin a hledáním (stačí psát bez háčků). Název, jednotka a „bez data“ se berou ze Seznamu surovin. Vyplňuje se množství na 100 kg a případně <b>pevné dávky</b> (přesné množství pro dané kg masa, např. 100 a 150 kg).</li>
     <li>„Každý výrobek má vlastní suroviny“ – když se výrobky jedné receptury liší složením.</li>
@@ -743,7 +756,7 @@ function viewNavod(){
 
   h+=sec('data','10. Kde jsou data a jak jsou chráněná',`
     <ul><li>Data jsou v online databázi (Supabase, servery ve Frankfurtu). Samotná stránka žádná data neobsahuje – bez hesla z ní nic nevyčteš.</li>
-    <li>Práva hlídá <b>databáze</b>, ne jen stránka: heslo do appky smí číst a zapisovat míchání a data surovin; heslo do Nastavení navíc receptury, seznam surovin a hesla.</li>
+    <li>Práva hlídá <b>databáze</b>, ne jen stránka: heslo do appky smí číst a zapisovat míchání, přípravy a data surovin a uložit uspořádání dlaždic receptur (pořadí a oblíbené); heslo do Nastavení navíc receptury, seznam surovin a hesla.</li>
     <li><b>Nic se nemaže natrvalo.</b> Smazané míchání i smazaná příprava jsou jen označené jako smazané.</li>
     <li><b>Přípravy</b> jsou uložené zvlášť od míchání (vlastní tabulka), proto se nemůžou dostat do výkazu ani tisku. Uzavření přípravy a zápis míchání proběhne v databázi jedním krokem – nemůže se stát, že by vzniklo míchání a příprava zůstala viset. Přípravy jsou v historii změn i v noční záloze.</li>
     <li><b>Historie změn</b>: databáze si ke každé změně sama zapíše kdy, kterým heslem (appka / nastavení) a jak to vypadalo před a po. Dá se tak dohledat každá úprava výkazu.</li>
@@ -771,6 +784,14 @@ function viewNavod(){
     <li>Přejmenování „Sůl kuchyňská“ → „Jedlá sůl“ v databázi (receptury, datum, pořadí).</li>
     <li>Noční záloha – první běh spuštěný ručně proběhl v pořádku; automaticky poprvé v noci na 20. 12.</li>
     <li>Rozdělení vzhledu počítač / tablet, rolovací výběr data, bez chyb v konzoli.</li></ul>
+    <h3>Nové míchání ve dvou krocích – 20. 12. 2026 (verze 25)</h3>
+    <ul class="nvok"><li>Krok 1: všechny receptury Ostatních výrobků jako dlaždice, receptura s více výrobky rozbalí výrobky pod svým řádkem a pořadí dlaždic se tím nerozhodí; bez receptury, výrobku nebo data appka do kroku 2 nepustí a napíše proč.</li>
+    <li>Krok 2: stejná pole jako dřív. Přepínání mezi kroky tam i zpět nic neztratí (množství masa, data spotřeby, poznámka, suroviny). Uložené míchání má stejné údaje jako ve verzi 24.</li>
+    <li>Úprava míchání a otevřená příprava se otevírají v kroku 2; „Změnit“ ukáže krok 1 s vybranou recepturou a výrobkem. Míchání se smazanou recepturou ji v kroku 1 ukáže jako dlaždici „smazaná receptura“ a jde dál upravit.</li>
+    <li>Uspořádat: přesun mezi dlaždicemi, do Oblíbených, ven z Oblíbených, do prázdného rámečku; uloží se po každém přesunu, po znovuotevření drží. Když se uložení nepovede, dlaždice se vrátí a appka to napíše. Změna z jiného zařízení se v otevřeném kroku 1 ukáže hned.</li>
+    <li>Databáze: uspořádání jde uložit běžným heslem do appky; receptury, seznam jmen a seznam surovin dál jen heslem do Nastavení (ověřeno zkouškou přímo v databázi, i pokus přepsat receptury přes uspořádání byl odmítnut).</li>
+    <li>Přejmenování receptury v Nastavení jí nechá místo v pořadí dlaždic; smazaná z pořadí zmizí.</li>
+    <li>Stripsy beze změny. Tisk A4, tiskopis, Historie a Suroviny jsou bajt po bajtu stejné jako ve verzi 24. Vyzkoušeno na počítači i v zobrazení tabletu, i se záměrně poškozenými daty.</li></ul>
     <h3>Příprava míchání má svůj den – 20. 12. 2026 (verze 24)</h3>
     <ul class="nvok"><li>Výběr dne tlačítky Dnes / Zítra i polem na jiné datum (na tabletu kolečkem); bez dne a s dnem v minulosti appka přípravu neuloží.</li>
     <li>Příprava na zítřek ani na den za týden není dnes vidět a je vidět po přepnutí na svůj den; počet příprav u skupiny platí pro zobrazený den. Po uložení appka zůstává na zobrazeném dni a napíše, kam se příprava uložila.</li>
@@ -795,7 +816,9 @@ function viewNavod(){
     <li><b>Opravené chyby funkcí</b>: úprava starého míchání už nepřepíše výchozí data surovin; poznámka k dávkování se ukáže hned po výběru receptury; míchání se smazanou recepturou nejde uložit s jiným kg a špatnými surovinami; počet listů na obrazovce sedí s tiskem; datum v Surovinách se ukládá podle názvu (ne podle pořadí na obrazovce); po výpadku Wi-Fi se data dotáhnou; nový den začíná dnešním tiskopisem; převod starých dat nic nepřepisuje; receptura upravená současně na dvou zařízeních se neztratí; přejmenování suroviny najde i zápis lišící se velikostí písmen; při přepnutí na recepturu bez historie nezůstanou data spotřeby od jiné receptury.</li>
     <li>Přepočty ověřeny znovu: zaokrouhlení (0,195 → 0,19), pevné dávky, nesolená surovina, tisk na víc listů, Historie, Excel.</li></ul>
     <h3>Omezení a co appka zatím neumí</h3>
-    <ul class="nvpoz"><li>Seznam jmen Masíroval / Autor záznamu nejde v appce upravit (jen v databázi); „Jiné jméno…“ se do seznamu neuloží.</li>
+    <ul class="nvpoz"><li>Přetahování dlaždic receptur je vyzkoušené myší a napodobeným dotykem; na skutečném tabletu prstem zatím ne. V režimu Uspořádat se okno neposouvá tahem za dlaždici (posouvá se samo u okraje při přetahování, nebo tahem mimo dlaždice).</li>
+    <li>Zařízení s appkou otevřenou ze starší verze má pořád rozbalovací seznam receptur a uspořádání dlaždic nevidí, dokud stránku neobnoví.</li>
+    <li>Záloha receptur do souboru (Nastavení) ukládá oblíbené, ale ne pořadí dlaždic; to je v noční záloze databáze.</li><li>Seznam jmen Masíroval / Autor záznamu nejde v appce upravit (jen v databázi); „Jiné jméno…“ se do seznamu neuloží.</li>
     <li>Historie změn je jen v databázi a v noční záloze – appka ji zatím nezobrazuje.</li>
     <li>Přípravy nemají vlastní pořadí – novější je víc vlevo. Zařízení, které má appku otevřenou ze starší verze, přípravy neuvidí nebo je uvidí na všech dnech, dokud stránku neobnoví (míchání z nich vzniklá vidí normálně).</li>
     <li>Suroviny ze seznamu nejde mazat.</li>
@@ -814,7 +837,7 @@ function viewNavod(){
 
   h+=sec('technika','13. Technické údaje pro údržbu',`
     <ul><li><b>Web</b>: GitHub Pages, veřejné úložiště comrico/masirovani – obsahuje jen stránku (index.html, app.js, styl.css, knihovny v lib/: Supabase, SheetJS pro Excel, písma). Receptury ani hesla v něm nejsou. Verze souborů se zvedá parametrem <code>?v=</code> v index.html.</li>
-    <li><b>Databáze</b> (Supabase): tabulky <code>michani</code> (každé míchání vč. kopie surovin, příznak smazano, priprava_id = z které přípravy vzniklo), <code>pripravy</code> (rozpracované přípravy: stejné údaje, datum = den, na který je nachystaná, kg může chybět, příznaky uzavreno a smazano; uzavře je trigger při vložení míchání s jejich číslem), <code>suroviny_datumy</code> (název, datum spotřeby, pořadí), <code>nastaveni</code> (klíče receptury, oblibene, lide = seznamy jmen, suroviny = seznam surovin), <code>historie_zmen</code> (automaticky přes trigger), <code>role_uzivatelu</code> a <code>stav</code> (interní).</li>
+    <li><b>Databáze</b> (Supabase): tabulky <code>michani</code> (každé míchání vč. kopie surovin, příznak smazano, priprava_id = z které přípravy vzniklo), <code>pripravy</code> (rozpracované přípravy: stejné údaje, datum = den, na který je nachystaná, kg může chybět, příznaky uzavreno a smazano; uzavře je trigger při vložení míchání s jejich číslem), <code>suroviny_datumy</code> (název, datum spotřeby, pořadí), <code>nastaveni</code> (klíče receptury, oblibene, poradi_receptur = pořadí dlaždic receptur, lide = seznamy jmen, suroviny = seznam surovin; klíče oblibene a poradi_receptur smí zapsat i heslo do appky), <code>historie_zmen</code> (automaticky přes trigger), <code>role_uzivatelu</code> a <code>stav</code> (interní).</li>
     <li><b>Hesla</b> = dva skryté účty (appka / nastavení); pravidla RLS podle role. Změna hesla jen funkcí databáze, kterou smí volat pouze odemčené Nastavení; při změně se zruší všechna přihlášení daného účtu. Platnost přihlášení (dnešní den, do 3:00) ověřují pravidla databáze u každého čtení i zápisu.</li>
     <li><b>Záloha</b>: GitHub Actions v soukromém úložišti každou noc zavolá zálohovací funkci databáze s tajným klíčem a uloží soubor <code>zalohy/RRRR-MM-DD.json</code>. Obnovu ze zálohy provede Claude.</li>
     <li><b>Změny databáze</b> jsou sepsané v souborech ve složce <code>databaze</code> (mimo veřejné úložiště): 01 schéma, 02 výchozí data, 03 zpřísnění po auditu 19. 12. 2026, 04 přípravy míchání 20. 12. 2026.</li>
@@ -835,7 +858,7 @@ function viewNast(){
   if(S.nast==='suroviny')return nastTabs()+viewSeznam();
   if(S.nast==='navod')return viewNavod();
   let h=nastTabs()+`<div class="card"><div class="cardhead"><h2>Receptury</h2><button type="button" class="btn" onclick="A.recNew()">${ic('plus')}Přidat recepturu</button></div>
-    <p class="hint">Klepnutím na hvězdu označíš oblíbenou recepturu (v seznamu bude nahoře). Klepnutím na název recepturu upravíš.</p>`;
+    <p class="hint">Klepnutím na hvězdu označíš oblíbenou recepturu (v novém míchání bude nahoře v bloku Oblíbené; tam jde měnit i přetažením). Klepnutím na název recepturu upravíš.</p>`;
   Object.keys(GROUPS).forEach(g=>{
     const l=RECS.map((r,i)=>({r:r,i:i})).filter(x=>x.r.skupina===g);
     h+=`<h3>${GROUPS[g]}</h3><div class="rgrid">${l.map(x=>recTile(x.r,x.i)).join('')||'<div class="hint">zatím žádné</div>'}</div>`;
@@ -952,7 +975,7 @@ async function odhlasit(msg){
   if(S.tab==='nastaveni')S.tab='tiskopis';   // po novém přihlášení nesmí zůstat otevřené Nastavení bez druhého hesla
   closeOverlay();authClose();dpClose();spClose();ziveStop();
   // po odhlášení nic nezůstane v paměti ani na stránce (ani k tisku)
-  BATCHES=[];PRIP=[];RECS=[];FAV=[];SUR=null;SDAT=prazdny();SPOR=prazdny();MASIROVAL=[];AUTORI=[];
+  BATCHES=[];PRIP=[];RECS=[];FAV=[];RPOR=[];SUR=null;SDAT=prazdny();SPOR=prazdny();MASIROVAL=[];AUTORI=[];
   $('#view').innerHTML='<div class="empty">Odhlašuji…</div>';$('#print-root').innerHTML='';
   try{await sbA.auth.signOut({scope:'local'});}catch(e){}
   try{await sb.auth.signOut({scope:'local'});}catch(e){}   // jen toto zařízení
@@ -1007,6 +1030,7 @@ function showErr(id,msg){const e=document.getElementById(id);if(!e)return;e.text
 /* ---------- editor várky ---------- */
 function lastBatch(){return BATCHES.slice().sort((a,b)=>a.id-b.id).pop()||null;}
 function lastOfRecipe(name){return BATCHES.filter(b=>b.receptura===name).sort((a,b)=>b.id-a.id)[0]||null;}
+const maKroky=g=>g!=='stripsy';   // Ostatní výrobky: okno míchání má dva kroky (1 receptura a výrobek, 2 všechno ostatní); Stripsy zůstávají na jedné stránce
 function openEditor(id){
   const b=id?BATCHES.find(x=>x.id===id):null;
   const last=lastBatch();
@@ -1016,6 +1040,7 @@ function openEditor(id){
   }else{
     ED={id:null,skupina:S.group,nesolena:false,datum:S.day,receptura:'',vyrobek:'',kg:'',spotreby:[''],autoSp:false,masiroval:last?last.masiroval:'',autor:last?last.autor:'',poznamka:'',ing:[]};
   }
+  ED.krok=maKroky(ED.skupina)?(b?2:1):0;
   showOverlay(editorHTML());
 }
 // příprava míchání: nová (žluté tlačítko) nebo otevřená (žlutá karta → doplnit a uložit jako míchání)
@@ -1029,6 +1054,7 @@ function openPrip(id){
   }else{
     ED={id:null,prip:'nova',pripId:null,puvKg:null,puvDen:null,skupina:S.group,nesolena:false,datum:S.day<todayStr()?todayStr():S.day,receptura:'',vyrobek:'',kg:'',spotreby:[''],autoSp:false,masiroval:'',autor:last?last.autor:'',poznamka:'',ing:[]};
   }
+  ED.krok=maKroky(ED.skupina)?(p?2:1):0;
   showOverlay(editorHTML());
 }
 // příprava: den míchání – rychlá tlačítka Dnes / Zítra a pole na jiné datum
@@ -1040,20 +1066,104 @@ function denHTML(){
     <input type="date" id="ed-datum" value="${esc(ED.datum)}" aria-label="Jiné datum" oninput="A.pripDen(this.value,1)"></div></div>`;
 }
 const hv=()=>ED.prip==='nova'?'':' *';   // v nové přípravě nejsou maso a „kdo míchal“ povinné
-function recOptions(sel){
-  const RECS_=RECS.filter(r=>r.skupina===ED.skupina||r.name===sel);
-  const opt=r=>`<option value="${esc(r.name)}"${r.name===sel?' selected':''}>${esc(r.name)}</option>`;
-  const fav=RECS_.filter(r=>FAV.indexOf(r.name)>=0);
-  let h='<option value="">Vyberte recepturu…</option>';
-  if(fav.length)h+=`<optgroup label="Oblíbené">${fav.map(opt).join('')}</optgroup>`;
-  const rest=RECS_.filter(r=>FAV.indexOf(r.name)<0);
-  const plain=rest.filter(r=>!r.podskupina);
-  if(plain.length)h+=`<optgroup label="${esc(GROUPS[ED.skupina]||'')}">${plain.map(opt).join('')}</optgroup>`;
-  Array.from(new Set(rest.filter(r=>r.podskupina).map(r=>r.podskupina))).forEach(sg=>{
-    h+=`<optgroup label="${esc(sg)}">${rest.filter(r=>r.podskupina===sg).map(opt).join('')}</optgroup>`;
-  });
-  if(sel&&!RECS.some(r=>r.name===sel))h+=`<option value="${esc(sel)}" selected>${esc(sel)} (smazaná receptura)</option>`;
-  return h;
+/* ---------- krok 1: receptury jako dlaždice (Ostatní výrobky) ----------
+   Nahoře blok Oblíbené (nastaveni.oblibene, pořadí = pořadí v seznamu), pod ním ostatní v uloženém pořadí (nastaveni.poradi_receptur).
+   Receptura s více výrobky po klepnutí rozbalí pod sebou dlaždice výrobků. V režimu „Uspořádat“ jdou dlaždice přetahovat. */
+const vyrSlovo=n=>n+' '+(n===1?'výrobek':(n<5?'výrobky':'výrobků'));
+function dlPoradi(g){
+  const l=RECS.filter(r=>r.skupina===g),zakl=l.filter(r=>!r.podskupina);
+  Array.from(new Set(l.filter(r=>r.podskupina).map(r=>r.podskupina))).forEach(sg=>{l.forEach(r=>{if(r.podskupina===sg)zakl.push(r);});});   // výchozí pořadí: bez podskupiny, pak po podskupinách
+  const ix=n=>{const i=RPOR.indexOf(n);return i<0?1e9:i;};
+  const fav=Array.from(new Set(FAV)).map(n=>l.find(r=>r.name===n)).filter(Boolean);
+  const rest=zakl.filter(r=>fav.indexOf(r)<0).map((r,i)=>({r:r,i:i})).sort((x,y)=>(ix(x.r.name)-ix(y.r.name))||(x.i-y.i)).map(x=>x.r);
+  return {fav:fav,rest:rest};
+}
+function vyrBoxHTML(r){
+  const v=r.vyrobky.slice(),stary=!!ED.vyrobek&&v.indexOf(ED.vyrobek)<0;   // výrobek se v receptuře mezitím přejmenoval – nabídnout i ten zapsaný
+  if(stary)v.push(ED.vyrobek);
+  if(v.length<2)return '';
+  return `<div class="vyrbox" id="ed-vyrdl"><div class="vb-h">${esc(r.name)} – vyber výrobek *</div><div class="vb-l">${v.map(n=>
+    `<button type="button" class="vyrdl" data-v="${esc(n)}" aria-pressed="${n===ED.vyrobek}" onclick="A.dlVyr(this)">${esc(n)}${stary&&n===ED.vyrobek?'<small>původní název</small>':''}</button>`).join('')}</div></div>`;
+}
+function dlHTML(r){
+  const sel=r.name===ED.receptura,vic=r.vyrobky.length>1;
+  const pop=[r.podskupina,vic?vyrSlovo(r.vyrobky.length):''].filter(Boolean).join(' · ');
+  return `<button type="button" class="rectile rdl" data-n="${esc(r.name)}" aria-pressed="${sel}"${vic?` aria-expanded="${sel&&!ED.usp}"`:''} onclick="A.dl(this)">${esc(r.name)}${pop?`<small>${esc(pop)}</small>`:''}</button>`
+    +(sel&&!ED.usp?vyrBoxHTML(r):'');
+}
+function krok1HTML(){
+  const p=dlPoradi(ED.skupina),u=!!ED.usp;
+  const smaz=ED.receptura&&!RECS.some(r=>r.name===ED.receptura)?`<button type="button" class="rectile" aria-pressed="true">${esc(ED.receptura)}<small>smazaná receptura</small></button>`:'';
+  if(!p.fav.length&&!p.rest.length&&!smaz)return '<label>Receptura *</label><div class="hint warn">V této skupině zatím není žádná receptura. Přidej ji v Nastavení → Receptury.</div>';
+  const favBlok=(p.fav.length||u)?`<div class="rblok fav"><h4>${ic('star',20)}Oblíbené</h4><div class="rectiles rzona${p.fav.length?'':' prazdna'}" id="ed-zfav">${p.fav.map(dlHTML).join('')}<div class="rprazd">Sem přetáhni receptury, které mícháš nejčastěji.</div></div></div>`
+    :'<div class="hint">Oblíbené zatím nemáš. Zapni <b>Uspořádat</b> a přetáhni si nahoru receptury, které mícháš nejčastěji.</div>';
+  return `<div class="rhlav"><label>Receptura *</label><button type="button" class="btn sm${u?'':' out'}" onclick="A.usp()" aria-pressed="${u}">${ic(u?'save':'uchyt')}${u?'Hotovo':'Uspořádat'}</button></div>
+    ${u?'<div class="hint usp">Přetahuj dlaždice: mezi sebou měníš pořadí, do rámečku Oblíbené přidáváš oblíbené. Ukládá se samo a platí pro všechna zařízení.</div>':''}
+    <div id="ed-rz"${u?' class="usp"':''}>${favBlok}<div class="rblok"><h4>${p.fav.length||u?'Ostatní receptury':'Všechny receptury'}</h4><div class="rectiles rzona${p.rest.length||smaz?'':' prazdna'}" id="ed-zrest">${p.rest.map(dlHTML).join('')}${smaz}<div class="rprazd">Všechny receptury jsou v Oblíbených.</div></div></div></div>`;
+}
+const k1Hotovo=()=>!!(ED.receptura&&ED.vyrobek);
+const k1Stav=()=>!ED.receptura?'Vyber recepturu.':(!ED.vyrobek?'Vyber ještě výrobek.':`<b>${esc(ED.receptura)}</b>${ED.vyrobek!==ED.receptura?' · '+esc(ED.vyrobek):''}`);
+function k1Obnov(){
+  const k=$('#ed-k1');if(!k||!ED||ED.krok!==1)return;
+  k.innerHTML=krok1HTML();
+  const d=$('#ed-dalsi');if(d)d.disabled=!k1Hotovo();
+  const st=$('#ed-k1stav');if(st)st.innerHTML=k1Stav();
+}
+function krokyHTML(){
+  const k=ED.krok;
+  return `<div class="kroky"><button type="button" class="krok${k===1?' akt':''}" onclick="A.krok(1)"${k===1?' aria-current="step"':''}><b>1</b>Receptura a výrobek</button><span class="krsip" aria-hidden="true">${ic('right',22)}</span>
+    <button type="button" class="krok${k===2?' akt':''}" onclick="A.krok(2)"${k===2?' aria-current="step"':''}><b>2</b>Maso, kdo míchal, suroviny</button></div>`;
+}
+// krok 2: nahoře jeden řádek s tím, co se vybralo v kroku 1
+function souhrnHTML(){
+  return `<div class="souhrn"><div class="sh-t"><b>${esc(ED.receptura)}</b>${ED.vyrobek&&ED.vyrobek!==ED.receptura?`<span>${esc(ED.vyrobek)}</span>`:''}<small>${ED.prip==='nova'?'příprava na: ':''}${edSub()}</small></div>
+    <button type="button" class="btn out" onclick="A.krok(1)">${ic('left')}Změnit</button></div>`;
+}
+// uložení uspořádání dlaždic: jde s běžným heslem do appky (ne do Nastavení), platí pro všechna zařízení
+async function dlUloz(fav,rest){
+  const moje=prazdny();RECS.filter(r=>r.skupina===ED.skupina).forEach(r=>{moje[r.name]=1;});
+  const oF=FAV,oP=RPOR,nF=fav.concat(FAV.filter(n=>!moje[n])),nP=rest.concat(RPOR.filter(n=>!moje[n]));   // receptury jiné skupiny zůstávají, jak byly
+  FAV=nF;RPOR=nP;k1Obnov();
+  try{await app(sb.from('nastaveni').upsert([{klic:'oblibene',data:nF},{klic:'poradi_receptur',data:nP}]));}
+  catch(e){FAV=oF;RPOR=oP;k1Obnov();toast('⚠ Uspořádání se neuložilo. '+chyba(e));return;}
+  toast('✓ Uspořádání uloženo.');
+}
+function dlDragStart(e,dl){
+  if(e.button>0||DRAG||!ED||!ED.usp)return;
+  e.preventDefault();
+  const zony=()=>['fav','rest'].map(z=>[...document.querySelectorAll('#ed-z'+z+'>.rdl')].map(t=>t.dataset.n));
+  const start=JSON.stringify(zony()),sc=$('#overlay');
+  DRAG={row:dl,id:e.pointerId,x:e.clientX,y:e.clientY,raf:0};
+  dl.classList.add('drag');document.body.classList.add('tahne');
+  const hit=()=>{
+    const el=document.elementFromPoint(DRAG.x,DRAG.y);if(!el||!el.closest)return;
+    const t=el.closest('.rdl'),bl=el.closest('#ed-rz .rblok'),z=bl&&bl.querySelector('.rzona');
+    if(t&&t!==dl){
+      const par=t.parentNode,kids=[...par.children];
+      par.insertBefore(dl,(dl.parentNode===par&&kids.indexOf(t)>kids.indexOf(dl))?t.nextSibling:t);
+    }else if(!t&&z&&dl.parentNode!==z){
+      z.insertBefore(dl,[...z.children].find(c=>!c.classList.contains('rdl'))||null);   // do druhého rámečku mimo dlaždice → na jeho konec
+    }else return;
+    document.querySelectorAll('#ed-rz .rzona').forEach(x=>x.classList.toggle('prazdna',!x.querySelector('.rectile')));
+  };
+  const scroll=()=>{   // u okraje se okno samo posouvá
+    if(!DRAG)return;
+    const v=DRAG.y<90?-14:(DRAG.y>innerHeight-150?14:0);
+    if(v&&sc){sc.scrollTop+=v;hit();}
+    DRAG.raf=requestAnimationFrame(scroll);
+  };
+  const mv=ev=>{if(ev.pointerId!==DRAG.id)return;ev.preventDefault();DRAG.x=ev.clientX;DRAG.y=ev.clientY;hit();};
+  const up=ev=>{
+    if(ev.pointerId!==DRAG.id)return;
+    document.removeEventListener('pointermove',mv);document.removeEventListener('pointerup',up);document.removeEventListener('pointercancel',up);
+    cancelAnimationFrame(DRAG.raf);
+    dl.classList.remove('drag');document.body.classList.remove('tahne');
+    const z=zony();DRAG=null;
+    if(!ED||ED.krok!==1)return;
+    if(JSON.stringify(z)!==start)dlUloz(z[0],z[1]);else k1Obnov();
+  };
+  document.addEventListener('pointermove',mv,{passive:false});document.addEventListener('pointerup',up);document.addEventListener('pointercancel',up);
+  DRAG.raf=requestAnimationFrame(scroll);
 }
 function vyrobekHTML(){
   const rec=RECS.find(r=>r.name===ED.receptura);
@@ -1129,19 +1239,24 @@ const edSub=()=>jeDatum(ED.datum)?esc(dayName(ED.datum)):'';
 // poznámka k dávkování z receptury – ukáže se i hned po výběru receptury v novém míchání
 function noteHTML(){const note=(RECS.find(r=>r.name===ED.receptura)||{}).note;return note?`<div class="hint warn">${ic('poznamka',22)}<span>${esc(note)}</span></div>`:'';}
 function editorHTML(){
-  const isNew=ED.id===null,pr=ED.prip||'';
+  const isNew=ED.id===null,pr=ED.prip||'',k=ED.krok||0;
   const nadpis=pr==='nova'?'Nová příprava míchání':(pr?'Příprava míchání':(isNew?'Nové míchání':'Úprava míchání'));
-  const uvod=pr==='nova'?`<div class="hint prip">${ic('priprava',22)}<span><b>Příprava:</b> vyber den, na který je, a vyplň, co už víš. Uvidíš ji jen na tom dni. Datum spotřeby masa, množství masa a kdo míchal se doplní, až se bude míchat. Do výkazu ani tisku se příprava nepočítá, dokud se neuzavře.</span></div>`
+  const uvod=pr==='nova'&&k===2?`<div class="hint prip">${ic('priprava',22)}<span><b>Příprava:</b> vyplň, co už víš. Datum spotřeby masa, množství masa a kdo míchal se doplní, až se bude míchat.</span></div>`
+    :pr==='nova'?`<div class="hint prip">${ic('priprava',22)}<span><b>Příprava:</b> vyber den, na který je, a vyplň, co už víš. Uvidíš ji jen na tom dni. Datum spotřeby masa, množství masa a kdo míchal se doplní, až se bude míchat. Do výkazu ani tisku se příprava nepočítá, dokud se neuzavře.</span></div>`
     :(pr?`<div class="hint prip">${ic('priprava',22)}<span><b>Rozpracovaná příprava${ED.puvDen&&ED.puvDen<todayStr()?' z '+dKr(ED.puvDen)+' (zatím neuzavřená)':''}.</b> Doplň datum spotřeby masa, množství masa a kdo míchal a dej <b>Uložit míchání</b> – tím se zapíše do výkazu.</span></div>`:'');
   const ulozit=`<button type="button" class="btn" onclick="A.edSave()">${ic('save')}Uložit míchání</button>`,ulozitP=`<button type="button" class="btn prip" onclick="A.pripSave()">${ic('priprava')}Uložit přípravu</button>`;
   const tlacitka=pr==='nova'?ulozitP:(pr?ulozit+ulozitP+`<button type="button" class="btn danger" onclick="A.pripDel()">${ic('trash')}Smazat</button>`:ulozit+(isNew?'':`<button type="button" class="btn danger" onclick="A.edDel()">${ic('trash')}Smazat</button>`));
-  return `<div class="panel g-${ED.skupina}${pr?' prip':''}"><div class="ph"><h2>${nadpis} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
-  <div class="body"><div id="ed-err" class="err" style="display:none"></div>${uvod}
-    ${pr?denHTML():`<div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>`}
-    ${ED.skupina==='stripsy'?recTilesHTML():`<div class="grid2">
-      <div><label for="ed-rec">Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
-      <div><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>
-    </div>`}
+  const hlava=`<div class="panel g-${ED.skupina}${pr?' prip':''}"><div class="ph"><h2>${nadpis} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>${k?krokyHTML():''}
+  <div class="body"><div id="ed-err" class="err" style="display:none"></div>${uvod}`;
+  const datumPole=pr?denHTML():`<div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>`;
+  const zrusit=`<span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
+  if(k===1)return `${hlava}
+    ${datumPole}
+    <div id="ed-k1">${krok1HTML()}</div>
+  </div>
+  <div class="foot"><button type="button" class="btn" id="ed-dalsi" onclick="A.krok(2)"${k1Hotovo()?'':' disabled'}>Další krok${ic('right')}</button><span class="k1stav" id="ed-k1stav">${k1Stav()}</span>${zrusit}`;
+  return `${hlava}
+    ${k===2?souhrnHTML():datumPole+recTilesHTML()}
     <div class="blok"><h4>Maso</h4>
       <div class="fld"><label>Datum spotřeby masa${hv()} <span class="nb">${pr==='nova'?'(když ho ještě nevíš, nech prázdné)':'(u jednoho míchání může být víc dat)'}</span></label>
       <div id="ed-sp" class="splist">${spHTML()}</div></div>
@@ -1155,7 +1270,24 @@ function editorHTML(){
     <div id="ed-nes" style="margin-top:14px">${nesHTML()}</div>
     <div style="margin-top:18px"><label for="ed-pozn">Poznámka</label><input type="text" id="ed-pozn" value="${esc(ED.poznamka)}" placeholder="Volitelná poznámka" oninput="A.set('poznamka',this.value)"></div>
   </div>
-  <div class="foot">${tlacitka}<span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
+  <div class="foot">${tlacitka}${zrusit}`;
+}
+// výběr receptury (dlaždice Stripsů i krok 1): výrobek, předvyplnění dat spotřeby masa podle posledního míchání, suroviny
+function vyberRec(name){
+  ED.receptura=name;ED.nesolena=false;
+  const rec=RECS.find(r=>r.name===name);
+  if(rec){
+    if(rec.vyrobky.length===1)ED.vyrobek=rec.vyrobky[0];
+    else if(rec.vyrobky.indexOf(ED.vyrobek)<0)ED.vyrobek='';
+    if(ED.id===null&&!ED.prip){   // u přípravy se datum spotřeby masa nepředvyplňuje – ještě není známé
+      const l=lastOfRecipe(name);
+      if(ED.autoSp||ED.spotreby.every(d=>!d)){
+        if(l&&l.spotreby&&l.spotreby.length){ED.spotreby=l.spotreby.slice();ED.autoSp=true;}
+        else if(ED.autoSp){ED.spotreby=[''];ED.autoSp=false;}   // nová receptura nemá předchozí míchání → nenechat data od jiné receptury
+      }
+    }
+  }else ED.vyrobek='';
+  recalc();
 }
 function recalc(){
   const rec=RECS.find(r=>r.name===ED.receptura);
@@ -1174,7 +1306,7 @@ function syncEd(){
   if(g('ed-kg'))ED.kg=g('ed-kg').value;
   if(g('ed-pozn'))ED.poznamka=g('ed-pozn').value;
   ['masiroval','autor'].forEach(f=>{const c=g('ed-'+f+'-c');if(c&&c.style.display!=='none')ED[f]=c.value;});
-  ED.spotreby=Array.prototype.map.call(document.querySelectorAll('#ed-sp input[type=date]'),x=>x.value);
+  if(g('ed-sp'))ED.spotreby=Array.prototype.map.call(document.querySelectorAll('#ed-sp input[type=date]'),x=>x.value);
   document.querySelectorAll('#ed-ing input[type=date]').forEach((x,k)=>{
     const ix=Array.prototype.map.call(ED.ing,(i,n)=>i.noDate?-1:n).filter(n=>n>=0)[k];
     if(ix!==undefined)ED.ing[ix].datum=x.value;
@@ -1380,21 +1512,26 @@ window.A={
   kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();const kv=$('#ed-kgv');if(kv)kv.querySelectorAll('.kgbtn').forEach(b=>b.setAttribute('aria-pressed',parseNum(v)===Number(b.dataset.k)));},
   kgSet(k){const f=$('#ed-kg');f.value=String(k);A.kg(f.value);},
   nes(v){ED.nesolena=v;recalc();$('#ed-ing').innerHTML=ingHTML();},
+  dl(b){   // krok 1: klepnutí na dlaždici receptury
+    if(ED.usp||b.dataset.n===ED.receptura)return;
+    vyberRec(b.dataset.n);k1Obnov();
+    const e=$('#ed-err');if(e)e.style.display='none';
+    const vb=$('#ed-vyrdl');if(vb)vb.scrollIntoView({block:'nearest'});
+  },
+  dlVyr(b){ED.vyrobek=b.dataset.v;recalc();k1Obnov();const e=$('#ed-err');if(e)e.style.display='none';},
+  usp(){if(DRAG)return;ED.usp=!ED.usp;k1Obnov();},
+  krok(n){
+    if(!ED||!ED.krok||ED.krok===n||DRAG)return;
+    syncEd();
+    if(n===2){
+      if(!jeDatum(ED.datum)){showErr('ed-err',ED.prip?'Vyber den, na který je příprava.':'Vyplň datum masírování.');return;}
+      if(ED.prip==='nova'&&ED.datum<todayStr()){showErr('ed-err','Den přípravy je v minulosti. Vyber dnešek nebo pozdější den.');return;}
+      if(!k1Hotovo()){showErr('ed-err',!ED.receptura?'Vyber recepturu.':'Vyber ještě výrobek.');return;}
+    }
+    ED.krok=n;ED.usp=false;showOverlay(editorHTML());
+  },
   rec(name){
-    ED.receptura=name;ED.nesolena=false;
-    const rec=RECS.find(r=>r.name===name);
-    if(rec){
-      if(rec.vyrobky.length===1)ED.vyrobek=rec.vyrobky[0];
-      else if(rec.vyrobky.indexOf(ED.vyrobek)<0)ED.vyrobek='';
-      if(ED.id===null&&!ED.prip){   // u přípravy se datum spotřeby masa nepředvyplňuje – ještě není známé
-        const l=lastOfRecipe(name);
-        if(ED.autoSp||ED.spotreby.every(d=>!d)){
-          if(l&&l.spotreby&&l.spotreby.length){ED.spotreby=l.spotreby.slice();ED.autoSp=true;}
-          else if(ED.autoSp){ED.spotreby=[''];ED.autoSp=false;}   // nová receptura nemá předchozí míchání → nenechat data od jiné receptury
-        }
-      }
-    }else ED.vyrobek='';
-    recalc();
+    vyberRec(name);
     $('#ed-vyr').innerHTML=vyrobekHTML();
     $('#ed-kgw').innerHTML=kgFieldHTML();   // tlačítka množství masa podle receptury
     $('#ed-sp').innerHTML=spHTML();
@@ -1625,20 +1762,20 @@ window.A={
       if(ix>=0)nR[ix]=rec;else nR.push(rec);   // recepturu mezitím někdo jinde smazal nebo přejmenoval → uložit jako novou, úprava se neztratí
       if(name!==RE.orig)nF=FAV.map(n=>n===RE.orig?name:n);
     }
-    ulozRecFav(nR,nF,'re-err','✓ Receptura uložena.');
+    ulozRecFav(nR,nF,'re-err','✓ Receptura uložena.',RE.orig!==null&&name!==RE.orig?RPOR.map(n=>n===RE.orig?name:n):RPOR);
   },
   reDel(){needAuth(()=>{
     if(!confirm('Opravdu smazat recepturu „'+RE.orig+'“? Už uložená míchání zůstanou beze změny.'))return;
-    ulozRecFav(RECS.filter(r=>r.name!==RE.orig),FAV.filter(n=>n!==RE.orig),'re-err','Receptura byla smazána.');
+    ulozRecFav(RECS.filter(r=>r.name!==RE.orig),FAV.filter(n=>n!==RE.orig),'re-err','Receptura byla smazána.',RPOR.filter(n=>n!==RE.orig));
   });}
 };
 // uloží receptury (a oblíbené, když se změnily); při chybě nechá okno otevřené a nic nezmění
-async function ulozRecFav(nR,nF,errId,ok){
-  const bR=RECS,bF=FAV,favZmena=JSON.stringify(nF)!==JSON.stringify(FAV);
-  RECS=nR;FAV=nF;
+async function ulozRecFav(nR,nF,errId,ok,nP){
+  const bR=RECS,bF=FAV,bP=RPOR,favZmena=JSON.stringify(nF)!==JSON.stringify(FAV),porZmena=JSON.stringify(nP)!==JSON.stringify(RPOR);
+  RECS=nR;FAV=nF;RPOR=nP;
   busy(OKNO,true);
-  try{await saveRecs();if(favZmena)await saveFav();}
-  catch(e){RECS=bR;FAV=bF;busy(OKNO,false);showErr(errId,chyba(e));return;}
+  try{await saveRecs();if(favZmena)await saveFav();if(porZmena)await ulozNastaveni('poradi_receptur',nP);}
+  catch(e){RECS=bR;FAV=bF;RPOR=bP;busy(OKNO,false);showErr(errId,chyba(e));return;}
   closeOverlay();render();toast(ok);
 }
 

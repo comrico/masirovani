@@ -579,3 +579,65 @@ table.pt tr.r-pod td{height:11mm}
 }
 .dwrap.prazdne:focus-within input{color:var(--text)}
 .dwrap.prazdne:focus-within::after{display:none}
+
+/* ---------- nové míchání ve dvou krocích (Ostatní výrobky): 1 receptura a výrobek · 2 maso, kdo míchal, suroviny ---------- */
+.kroky{display:flex;align-items:center;gap:10px;flex-wrap:wrap;padding:12px 24px;background:var(--surf2);border-bottom:1px solid var(--line)}
+.krok{display:flex;align-items:center;gap:10px;min-height:52px;padding:6px 18px 6px 8px;border:2px solid var(--line);border-radius:var(--rs);background:var(--surf);font-size:18px;font-weight:700;color:var(--muted);text-align:left;line-height:1.2}
+.krok b{flex:none;width:36px;height:36px;display:flex;align-items:center;justify-content:center;border-radius:8px;background:var(--line);color:var(--text);font-family:var(--head);font-size:20px}
+.krok.akt{border-color:var(--pri);background:var(--pri-soft);color:var(--pri)}
+.krok.akt b{background:var(--pri);color:var(--on-pri)}
+.krsip{display:flex;color:var(--muted)}
+.panel.prip .krok.akt{border-color:var(--prip);background:var(--prip-bg2);color:var(--prip-text)}
+.panel.prip .krok.akt b{background:var(--prip);color:#2E1F00}
+.rhlav{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-bottom:10px}
+.rhlav label{margin:0}
+.btn.sm{min-height:50px;font-size:18px;padding:0 16px}
+.rblok{margin-bottom:16px}
+.rblok h4{display:flex;align-items:center;gap:6px;font-family:var(--head);font-size:19px;font-weight:700;color:var(--muted);margin-bottom:8px}
+.rblok.fav{background:var(--surf2);border:2px solid var(--line);border-radius:var(--r);padding:12px 16px 16px}
+.rblok.fav h4 svg{color:var(--pri);fill:currentColor}
+.rzona{grid-auto-flow:row dense}
+.rprazd{display:none;grid-column:1/-1;min-height:76px;align-items:center;justify-content:center;text-align:center;padding:8px 14px;border:2px dashed var(--line2);border-radius:var(--rs);color:var(--muted);font-size:17px}
+.rzona.prazdna .rprazd{display:flex}
+.vyrbox{grid-column:1/-1;padding:12px 14px 14px;border:2px solid var(--pri);border-radius:var(--rs);background:var(--pri-soft)}
+.vb-h{font-size:18px;font-weight:700;color:var(--pri);margin-bottom:10px}
+.vb-l{display:grid;grid-template-columns:repeat(auto-fill,minmax(250px,1fr));gap:10px}
+.vyrdl{min-height:64px;padding:8px 14px;border:2px solid var(--line2);border-radius:var(--rs);background:var(--surf);font-family:var(--head);font-size:19px;font-weight:700;line-height:1.2;color:var(--text);text-align:center}
+.vyrdl small{display:block;font-family:var(--body);font-size:14px;font-weight:600;color:var(--muted)}
+.vyrdl[aria-pressed=true]{border-color:var(--pri);background:var(--pri);color:var(--on-pri)}
+.vyrdl[aria-pressed=true] small{color:inherit}
+.hint.usp{color:var(--pri);background:var(--pri-soft);border:2px solid var(--pri);border-radius:var(--rs);padding:10px 14px;font-weight:600}
+#ed-rz.usp .rblok{background:var(--surf2);border:2px dashed var(--line2);border-radius:var(--r);padding:12px 16px 16px}
+#ed-rz.usp .rdl{touch-action:none;cursor:grab;border-style:dashed;border-color:var(--line2)}
+#ed-rz.usp .rdl[aria-pressed=true]{border-color:var(--pri)}
+.rdl.drag{border-color:var(--pri)!important;background:var(--pri-soft);color:var(--pri);opacity:.7}
+.souhrn{display:flex;align-items:center;justify-content:space-between;gap:16px;margin-bottom:18px;padding:12px 16px 12px 20px;background:var(--pri-soft);border:2px solid var(--pri);border-radius:var(--r)}
+.sh-t{min-width:0;display:flex;flex-direction:column;gap:2px}
+.sh-t b{font-family:var(--head);font-size:24px;line-height:1.2;color:var(--pri)}
+.sh-t span{font-size:19px;font-weight:600}
+.sh-t small{font-size:16px;color:var(--muted)}
+.souhrn .btn{flex:none}
+.k1stav{flex:1000 1 0;align-self:center;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;font-size:19px;color:var(--muted)}
+.k1stav b{color:var(--text)}
+@media (hover:hover) and (pointer:fine){
+  .kroky{padding:8px 20px;gap:8px}
+  .krok{min-height:38px;padding:4px 14px 4px 5px;font-size:15px;border-width:1.5px;gap:8px}
+  .krok b{width:26px;height:26px;font-size:15px;border-radius:6px}
+  .krsip svg{width:18px;height:18px}
+  .btn.sm{min-height:36px;font-size:14px;padding:0 12px}
+  .rblok{margin-bottom:12px}
+  .rblok h4{font-size:15px;margin-bottom:6px}
+  .rblok.fav,#ed-rz.usp .rblok{padding:10px 12px 12px;border-width:1.5px}
+  .rprazd{min-height:52px;font-size:14px;border-width:1.5px}
+  .vyrbox{padding:10px 12px 12px;border-width:1.5px}
+  .vb-h{font-size:15px;margin-bottom:8px}
+  .vb-l{grid-template-columns:repeat(auto-fill,minmax(210px,1fr));gap:8px}
+  .vyrdl{min-height:44px;font-size:15px;padding:6px 12px;border-width:1.5px}
+  .vyrdl small{font-size:12px}
+  .hint.usp{padding:8px 12px;border-width:1.5px}
+  .souhrn{margin-bottom:14px;padding:10px 12px 10px 16px;border-width:1.5px}
+  .sh-t b{font-size:19px}
+  .sh-t span{font-size:15px}
+  .sh-t small{font-size:13px}
+  .k1stav{font-size:15px}
+}
