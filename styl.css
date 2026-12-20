@@ -341,6 +341,28 @@ table.ing td.reu{color:var(--muted);text-align:center}
 .dpfoot{display:flex;gap:12px;justify-content:flex-end;flex-wrap:wrap}
 .dpfoot [data-a=x]{margin-right:auto}
 
+/* ===== příprava míchání (rozpracované, čeká na uzavření) – žlutě ===== */
+:root{--prip:#D9A400;--prip-bg:#FFF7D1;--prip-bg2:#FFEEA3;--prip-text:#6B4A00}
+.addcol{display:flex;flex-direction:column;gap:14px;min-width:0}
+.addcol .addtile{flex:1}
+.addtile.prip{border-color:var(--prip);background:var(--prip-bg);color:var(--prip-text)}
+.mcard.prip{background:var(--prip-bg);border:3px solid var(--prip)}
+.mcard.prip .mc-head{margin-top:-2px}   /* silnější rámeček nesmí posunout řádky proti ostatním kartám */
+.mcard.prip:active{background:var(--prip-bg2)}
+.mcard.prip .mc-num{color:var(--prip-text)}
+.mcard.prip .mc-row{border-top-color:#E9D27A}
+.mcard.prip .mc-n{color:#6B5A2A}
+.mcard.prip .mc-sp.chybi{color:var(--prip-text)}
+.mcard.prip .mc-foot{background:var(--prip-bg2);border-top-color:var(--prip)}
+.mcard.prip .mc-foot small{color:#6B5A2A}
+.mcard.prip .dot{background:var(--prip)}
+.btn.prip{background:#FFD43B;border-color:var(--prip);color:#3D2B00}
+.panel.prip .ph{background:var(--prip-bg2);border-bottom-color:var(--prip);border-radius:var(--r) var(--r) 0 0}
+.panel.prip .ph h2{color:var(--prip-text)}
+.hint.prip{color:var(--prip-text);background:var(--prip-bg);border:2px solid var(--prip);border-radius:var(--rs);padding:12px 16px;display:flex;gap:10px;align-items:flex-start}
+.hint.prip b{color:inherit}
+.pripn{color:var(--prip-text);font-weight:700}
+
 /* ===== POČÍTAČ (ovládání myší): kompaktní, dobře čitelný vzhled. Tablet (prst) zůstává velký. ===== */
 @media (hover:hover) and (pointer:fine){
   :root{--r:16px;--rs:10px;--addw:130px}
@@ -388,6 +410,8 @@ table.ing td.reu{color:var(--muted);text-align:center}
   .lchip{padding:4px 12px;gap:7px}
   .dot{width:10px;height:10px}
   .cards{gap:12px}
+  .addcol{gap:12px}
+  .hint.prip{padding:10px 14px}
   .addtile{font-size:17px;border-width:2px;gap:8px;min-height:96px}
   .addtile svg{width:32px;height:32px}
   .addtile small{font-size:13px}

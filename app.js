@@ -46,6 +46,7 @@ const viewCols=()=>{const w=window.innerWidth;   // počet karet míchání na o
 
 /* ================= ikony (inline SVG) ================= */
 const IC={
+ priprava:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
  tiskopis:'<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 11h6M9 15h6"/>',
  historie:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
  uchyt:'<circle cx="9" cy="6" r="1.4"/><circle cx="15" cy="6" r="1.4"/><circle cx="9" cy="12" r="1.4"/><circle cx="15" cy="12" r="1.4"/><circle cx="9" cy="18" r="1.4"/><circle cx="15" cy="18" r="1.4"/>',
@@ -110,7 +111,7 @@ const sbA=supabase.createClient(SB_URL,SB_KEY,{auth:{storageKey:'mas-nastaveni',
 
 function ingsFor(rec,vyr){return rec.ingByVyr?(rec.ingByVyr[vyr]||[]):rec.ingredience;}
 const prazdny=()=>Object.create(null);   // slovník bez zděděných klíčů (název „constructor“ apod. nic nerozbije)
-let RECS=[],FAV=[],SDAT=prazdny(),SPOR=prazdny(),BATCHES=[],SUR=null;   // SUR = uložený seznam surovin (Nastavení → Seznam surovin)
+let RECS=[],FAV=[],SDAT=prazdny(),SPOR=prazdny(),BATCHES=[],PRIP=[],SUR=null;   // PRIP = rozpracované přípravy míchání (vlastní tabulka – do výkazu, tisku ani Excelu se nepočítají); SUR = uložený seznam surovin (Nastavení → Seznam surovin)
 let READY=false,CEKA=false,ZIVE=null;
 const NAME_FIX={'30%':'Nástřik 30%','Final 30%':'Nástřik 30%','Nástřík 30%':'Nástřik 30%'};
 
@@ -143,6 +144,11 @@ function nastavLidi(d){d=d&&typeof d==='object'?d:{};MASIROVAL=texty(d.masiroval
 const batchToRow=b=>({id:b.id,datum:b.datum,skupina:b.skupina,receptura:b.receptura,vyrobek:b.vyrobek,kg:b.kg,
   spotreby:b.spotreby||[],masiroval:b.masiroval||'',autor:b.autor||'',poznamka:b.poznamka||'',nesolena:!!b.nesolena,ingredience:b.ingredience||[]});
 
+// příprava míchání: stejný tvar jako míchání, jen bez data masírování a množství masa může chybět
+const rowToPrip=r=>{const b=rowToBatch(r);b.datum='';b.kg=Number(r.kg)>0?Number(r.kg):null;b.vytvoreno=txt(r.vytvoreno);return b;};
+const pripToRow=b=>({id:b.id,skupina:b.skupina,receptura:b.receptura,vyrobek:b.vyrobek,kg:b.kg>0?b.kg:null,
+  spotreby:b.spotreby||[],masiroval:b.masiroval||'',autor:b.autor||'',poznamka:b.poznamka||'',nesolena:!!b.nesolena,ingredience:b.ingredience||[]});
+
 async function nactiVse(){
   const o=await sb.rpc('je_appka');if(o.error)throw o.error;
   if(o.data!==true)throw new Error('not authenticated');   // odhlášeno jinde / změněné heslo / nový den
@@ -154,6 +160,8 @@ async function nactiVse(){
     if(r.data.length<1000)break;
   }
   BATCHES=all.map(rowToBatch);
+  const pr=await sb.from('pripravy').select('*').eq('smazano',false).eq('uzavreno',false).order('id');if(pr.error)throw pr.error;
+  PRIP=pr.data.map(rowToPrip);
   const n=await sb.from('nastaveni').select('klic,data');if(n.error)throw n.error;
   const m=prazdny();n.data.forEach(r=>{m[r.klic]=r.data;});
   RECS=cisteRecs(m.receptury);
@@ -173,10 +181,17 @@ function chyba(e){
 const jeOdhlaseno=e=>/JWT|jwt|not authenticated|permission denied|row-level security/i.test(String((e&&(e.message||e.msg))||e));
 // zápis heslem do appky; když databáze přihlášení odmítne, objeví se okno s heslem (rozepsaná práce zůstane pod ním)
 async function app(q){const r=await q;if(r.error){if(jeOdhlaseno(r.error))setTimeout(vyprselo,0);throw r.error;}return r;}
-async function ulozMichani(b){await app(sb.from('michani').upsert(batchToRow(b)));}
+// pripId = číslo přípravy, ze které míchání vzniklo; databáze podle něj přípravu sama uzavře (v jednom kroku s uložením míchání)
+async function ulozMichani(b,pripId){const row=batchToRow(b);if(pripId)row.priprava_id=pripId;await app(sb.from('michani').upsert(row));}
 async function smazMichani(id){
   const r=await app(sb.from('michani').update({smazano:true}).eq('id',id).select('id'));
   if(!r.data||!r.data.length){setTimeout(vyprselo,0);throw new Error('not authenticated');}   // nic se nezměnilo = databáze zápis nepustila
+}
+// příprava: uložení vrátí i stav – jiné zařízení ji mezitím mohlo uzavřít (udělat z ní míchání) nebo smazat
+async function ulozPripravu(b){const r=await app(sb.from('pripravy').upsert(pripToRow(b)).select('id,uzavreno,smazano'));return (r.data&&r.data[0])||null;}
+async function smazPripravu(id){
+  const r=await app(sb.from('pripravy').update({smazano:true}).eq('id',id).select('id'));
+  if(!r.data||!r.data.length){setTimeout(vyprselo,0);throw new Error('not authenticated');}
 }
 async function ulozSuroviny(names){
   if(!names.length)return;
@@ -209,6 +224,12 @@ function zive(){
       const r=p.new;if(!r||r.id==null)return;
       const id=Number(r.id),i=BATCHES.findIndex(b=>b.id===id);
       if(r.smazano){if(i>=0)BATCHES.splice(i,1);}else{const b=rowToBatch(r);if(i>=0)BATCHES[i]=b;else BATCHES.push(b);}
+      prekresli();
+    })
+    .on('postgres_changes',{event:'*',schema:'public',table:'pripravy'},p=>{
+      const r=p.new;if(!r||r.id==null)return;
+      const id=Number(r.id),i=PRIP.findIndex(b=>b.id===id);
+      if(r.smazano||r.uzavreno){if(i>=0)PRIP.splice(i,1);}else{const b=rowToPrip(r);if(i>=0)PRIP[i]=b;else PRIP.push(b);}
       prekresli();
     })
     .on('postgres_changes',{event:'*',schema:'public',table:'suroviny_datumy'},p=>{
@@ -298,15 +319,35 @@ function mcardHTML(b,info,idx){
     <span class="mc-foot" style="background:${c[0]}"><span class="dot" style="background:${c[1]}"></span><span><b>${esc(b.masiroval)}</b>${b.autor?`<small>zapsal: ${esc(b.autor)}</small>`:''}</span></span>
   </button>`;
 }
+// žlutá karta = příprava míchání (rozpracované); visí vlevo před mícháními, dokud ji někdo neuzavře
+const pripList=g=>PRIP.filter(p=>p.skupina===g).sort((a,b)=>b.id-a.id);
+const pripKdy=p=>{const d=new Date(p.vytvoreno||'');return isNaN(d)?'':d.getDate()+'. '+(d.getMonth()+1)+'. · ';};
+const pripSlovo=n=>n===1?'příprava':(n<5?'přípravy':'příprav');
+function pcardHTML(p){
+  const info=splitBatch(p);
+  let rows=FIXED.filter(f=>info.fixed[f.key]).map(f=>mRow(FIX_KRATKE[f.key],info.fixed[f.key],f.key==='voda')).join('');
+  info.extras.forEach(i=>{rows+=mRow(i.name,i,false);});
+  const sp=(p.spotreby||[]).map(fmtD).filter(Boolean).join(', ');
+  return `<button type="button" class="mcard prip" onclick="A.prip(${p.id})">
+    <span class="mc-head"><span class="mc-top"><span class="mc-num">příprava</span><span class="mc-kg">${p.kg>0?fmtNum(p.kg):'–'}<small> kg</small></span></span>
+      <span class="mc-vyr">${esc(p.vyrobek)}</span>
+      <span class="mc-sp${sp?'':' chybi'}">Spotřeba masa: <b>${sp||'doplnit'}</b></span>${p.poznamka?`<span class="mc-pozn">${esc(p.poznamka)}</span>`:''}</span>
+    <span class="mc-rows">${rows}</span>
+    <span class="mc-foot"><span class="dot"></span><span><b>${p.masiroval?esc(p.masiroval):'čeká na míchání'}</b><small>${pripKdy(p)}připravil: ${esc(p.autor)}</small></span></span>
+  </button>`;
+}
 function viewTisk(){
   const cols=viewCols();
   const list=dayBatches(S.day,S.group);
   const sheets=Math.max(1,Math.ceil(list.length/SHEET));   // listy po 8 – stejně jako v tisku
-  const maxStart=Math.max(0,Math.floor((list.length-1)/cols)*cols);
+  const preps=pripList(S.group);
+  // na obrazovce nejdřív přípravy (žluté), pak míchání od nejnovějšího (hned za „Přidat míchání“); tisk zůstává 1, 2, 3… zleva a přípravy v něm nejsou
+  const combo=preps.map(p=>({p:p})).concat(list.map((b,i)=>({i:i})).reverse());
+  const maxStart=Math.max(0,Math.floor((combo.length-1)/cols)*cols);
   S.start=Math.min(Math.floor(Math.max(0,S.start)/cols)*cols,maxStart);
   const infos=list.map(splitBatch);
-  // na obrazovce nejnovější míchání vlevo (hned za „Přidat míchání“); tisk zůstává 1, 2, 3… zleva
-  const shown=list.map((b,i)=>i).reverse().slice(S.start,S.start+cols);
+  const page=combo.slice(S.start,S.start+cols);
+  const shown=page.filter(x=>!x.p).map(x=>x.i);
   const lo=shown.length?Math.min.apply(null,shown):0,hi=shown.length?Math.max.apply(null,shown):0;
   const isToday=S.day===todayStr();
   const kgSum=list.reduce((s,b)=>s+(+b.kg||0),0);
@@ -320,19 +361,20 @@ function viewTisk(){
     <button type="button" class="btn" onclick="A.print()">${ic('tisk')}Tisk</button>
   </div>`;
   h+='<div class="groups">'+Object.keys(GROUPS).map(g=>{
-    const l=dayBatches(S.day,g),kg=l.reduce((s,b)=>s+(+b.kg||0),0),on=g===S.group;
-    return `<button type="button" class="tile g-${g}" aria-pressed="${on}" onclick="A.group('${g}')"><span class="tt"><span class="gname">${GROUPS[g]}</span><span class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg</span></span>${on?`<span class="check">${ic('save',20)}</span>`:''}</button>`;
+    const l=dayBatches(S.day,g),kg=l.reduce((s,b)=>s+(+b.kg||0),0),on=g===S.group,np=pripList(g).length;
+    return `<button type="button" class="tile g-${g}" aria-pressed="${on}" onclick="A.group('${g}')"><span class="tt"><span class="gname">${GROUPS[g]}</span><span class="gmeta">${l.length} ${plural(l.length)} · ${fmtNum(kg)} kg${np?` · <b class="pripn">${np} ${pripSlovo(np)}</b>`:''}</span></span>${on?`<span class="check">${ic('save',20)}</span>`:''}</button>`;
   }).join('')+'</div>';
   h+=`<div class="pager">
     <button type="button" class="btn out" onclick="A.pg(-1)"${S.start<=0?' disabled':''}>${ic('left')}zpět</button>
-    <div class="info">List ${Math.floor(hi/SHEET)+1} / ${sheets} · ${list.length?'míchání '+(lo+1)+'–'+(hi+1):'zatím žádné míchání'}</div>
-    <button type="button" class="btn out" onclick="A.pg(1)"${S.start+cols>=list.length?' disabled':''}>další${ic('right')}</button>
+    <div class="info">List ${Math.floor(hi/SHEET)+1} / ${sheets} · ${list.length?(shown.length?'míchání '+(lo+1)+'–'+(hi+1):'přípravy'):'zatím žádné míchání'}</div>
+    <button type="button" class="btn out" onclick="A.pg(1)"${S.start+cols>=combo.length?' disabled':''}>další${ic('right')}</button>
   </div>`;
   h+=`<div class="cards g-${S.group}" style="grid-template-columns:${cols>1?'var(--addw) repeat('+cols+',minmax(0,1fr))':'1fr'}">
-    <button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
-    ${shown.map(i=>mcardHTML(list[i],infos[i],i)).join('')}
+    <div class="addcol"><button type="button" class="addtile" onclick="A.add()">${ic('plus',44)}Přidat míchání<small>volný sloupec</small></button>
+    <button type="button" class="addtile prip" onclick="A.pripAdd()">${ic('priprava',44)}Příprava míchání<small>dokončí se později</small></button></div>
+    ${page.map(x=>x.p?pcardHTML(x.p):mcardHTML(list[x.i],infos[x.i],x.i)).join('')}
   </div>`;
-  h+=`<p class="tot"><b>${GROUPS[S.group]} celkem: ${list.length} ${plural(list.length)}, ${fmtNum(kgSum)} kg.</b> Klepnutím do sloupce míchání upravíš, klepnutím na „Přidat míchání“ přidáš nové.</p>`;
+  h+=`<p class="tot"><b>${GROUPS[S.group]} celkem: ${list.length} ${plural(list.length)}, ${fmtNum(kgSum)} kg.</b> Klepnutím do sloupce míchání upravíš, klepnutím na „Přidat míchání“ přidáš nové.${preps.length?' <span class="pripn">Žluté karty jsou přípravy – do výkazu, tisku ani součtu se nepočítají, dokud se neuzavřou.</span>':''}</p>`;
   return h;
 }
 
@@ -582,7 +624,7 @@ document.addEventListener('keydown',e=>{if(SP&&e.key==='Escape'){e.stopPropagati
 
 /* ================= Nastavení → Jak appka funguje (popis + audit) =================
    Při každé změně appky tenhle text aktualizovat (a datum/verzi nahoře). */
-const NAVOD_STAV='19. 12. 2026 · appka verze 22 (po auditu bezpečnosti a funkčnosti)';
+const NAVOD_STAV='20. 12. 2026 · appka verze 23 (přidána příprava míchání)';
 function viewNavod(){
   const L=surList(),sDat=L.filter(x=>!x.noDate).length,sZad=L.filter(x=>!x.noDate&&SDAT[x.name]).length;
   const dny=new Set(BATCHES.map(b=>b.datum)).size;
@@ -592,7 +634,7 @@ function viewNavod(){
     ['zarizeni','Počítač a tablet'],['audit','Audit – co funguje a co zatím ne'],['technika','Technické údaje pro údržbu']];
   let h=`<div class="card doc"><div class="cardhead"><h2>Jak appka funguje</h2><span class="nvstav">stav k ${NAVOD_STAV}</span></div>
     <p>Kompletní popis appky: co umí, jak co funguje a jak spolu jednotlivé části souvisí. Na konci je audit (co je ověřené a co appka zatím neumí) a technické údaje pro budoucí úpravy.</p>
-    <div class="nvstat"><span><b>${BATCHES.length}</b> míchání v ${dny} dnech</span><span><b>${RECS.length}</b> receptur</span><span><b>${L.length}</b> surovin v seznamu</span><span><b>${sZad} / ${sDat}</b> surovin má zadané datum spotřeby</span></div>
+    <div class="nvstat"><span><b>${BATCHES.length}</b> míchání v ${dny} dnech</span><span><b>${PRIP.length}</b> rozpracovaných příprav</span><span><b>${RECS.length}</b> receptur</span><span><b>${L.length}</b> surovin v seznamu</span><span><b>${sZad} / ${sDat}</b> surovin má zadané datum spotřeby</span></div>
     <nav class="nvobsah" aria-label="Obsah">${obsah.map((o,i)=>`<button type="button" onclick="document.getElementById('nv-${o[0]}').scrollIntoView({block:'start'})">${i+1}. ${o[1]}</button>`).join('')}</nav></div>`;
 
   h+=sec('prehled','1. Přehled',`
@@ -627,7 +669,8 @@ function viewNavod(){
     <li>Karta: číslo míchání a kg masa, název výrobku (vždy na 2 řádky), <b>Spotřeba masa</b> zeleně na třetím řádku, poznámka, pak jen <b>použité</b> suroviny – vždy v pořadí voda, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, olej, další. Pod názvem suroviny její datum spotřeby. Dole kdo masíroval a kdo zapsal (barva podle pořadí člověka v seznamu jmen).</li>
     <li>Řádky mají ve všech kartách stejnou výšku, aby se daly porovnávat. Na počítači se karty natáhnou na výšku obrazovky.</li>
     <li>Když je míchání víc, než se vejde, listuje se tlačítky <b>zpět / další</b>. Údaj „List 1 / 2“ odpovídá tištěným listům (8 míchání na list).</li>
-    <li>Klepnutím na kartu se míchání otevře k úpravě.</li></ul>`);
+    <li>Klepnutím na kartu se míchání otevře k úpravě.</li>
+    <li>Pod tlačítkem „Přidat míchání“ je žluté <b>Příprava míchání</b>. <b>Žluté karty</b> jsou rozpracované přípravy: visí úplně vlevo před mícháními, ve své skupině a <b>na každém dni</b>, dokud je někdo neuzavře nebo nesmaže. U skupiny je vidět i počet příprav. Do počtu míchání, součtu kg, tisku, Historie ani Excelu se nepočítají.</li></ul>`);
 
   h+=sec('michani','5. Nové míchání a úprava',`
     <p>Tlačítko <b>Přidat míchání</b> otevře okno ve skupině, která je právě vybraná (u Stripsů červené). Datum masírování se předvyplní podle zobrazeného dne.</p>
@@ -642,12 +685,19 @@ function viewNavod(){
     <ul><li><b>Uložit</b> jde, jen když je vyplněno vše s hvězdičkou; appka napíše, co chybí.</li>
     <li>Když se uložení nepovede (třeba vypadne Wi-Fi), okno zůstane otevřené a nic se neztratí – stačí zkusit znovu. Během ukládání jsou tlačítka okna zamčená, aby se nedalo omylem smazat nebo zavřít.</li>
     <li><b>Smazat</b> míchání ho odstraní z výkazu, ale v databázi i v historii změn zůstane (nic se nemaže natrvalo).</li>
-    <li>Na tabletu se datum vybírá rolovacím kolečkem (den – měsíc – rok, měsíc jako „Leden – 01“).</li></ul>`);
+    <li>Na tabletu se datum vybírá rolovacím kolečkem (den – měsíc – rok, měsíc jako „Leden – 01“).</li></ul>
+    <h3>Příprava míchání (rozpracované míchání)</h3>
+    <p>Slouží k tomu, aby se míchání dalo nachystat předem – třeba den dopředu – a dokončil ho ten, kdo opravdu míchá.</p>
+    <ol><li>Žluté tlačítko <b>Příprava míchání</b> otevře okno jako u nového míchání, ale povinná je jen <b>receptura, výrobek a autor záznamu</b>. Datum spotřeby masa, množství masa a kdo míchal můžou zůstat prázdné (datum spotřeby masa se tu nepředvyplňuje). Místo „Uložit míchání“ je tu <b>Uložit přípravu</b>.</li>
+    <li>Příprava pak visí jako <b>žlutá karta</b> vlevo – je na ní výrobek, množství masa (když je zadané, i spočítané suroviny), „Spotřeba masa: doplnit“, kdo a kdy ji připravil.</li>
+    <li>Kdokoli ji později otevře: appka přepočítá suroviny podle aktuální receptury a doplní <b>aktuální data spotřeby surovin</b> ze záložky Suroviny. Datum masírování se nabídne podle zobrazeného dne.</li>
+    <li><b>Uložit míchání</b> (po doplnění všeho s hvězdičkou) z přípravy udělá běžné míchání – zařadí se jako nejnovější sloupec toho dne a žlutá karta zmizí na všech zařízeních. Od té chvíle je na tisku, v Historii i v Excelu.</li>
+    <li><b>Uložit přípravu</b> jen uloží doplněné údaje a nechá ji dál rozpracovanou. <b>Smazat</b> přípravu odstraní (v historii změn zůstane).</li></ol>`);
 
   h+=sec('tisk','6. Tisk A4',`
     <ul><li>Tlačítko <b>Tisk</b> vytiskne tiskopis zobrazeného dne – všechny skupiny, které ten den mají míchání, každou na vlastní list(y).</li>
     <li>Podoba odpovídá papírovému tiskopisu: hlavička (druh dokumentu Záznam (Z), název, číslo Z-D-01-05), datum, sloupce míchání 1, 2, 3… zleva, řádky výrobek, datum spotřeby, množství masa, pevné řádky (voda v litrech, jedlá sůl, nástřik 25 %, nástřik 30 %, danine, rostlinný olej), další suroviny a podpis; patička účinnost od 1.1.2010, vydání 2, změna 1, účinnost změny 31.7.2020.</li>
-    <li>Na jeden list se vejde 8 míchání, další jdou na další list.</li>
+    <li>Na jeden list se vejde 8 míchání, další jdou na další list. Rozpracované přípravy (žluté karty) se netisknou.</li>
     <li>U Stripsů nemají sůl, nástřik 25 %, danine a olej pevný řádek – když je receptura použije, jsou mezi dalšími surovinami.</li>
     <li>Pořadí v tisku je vždy 1, 2, 3… zleva (obrácené pořadí „nejnovější vlevo“ platí jen na obrazovce).</li></ul>`);
 
@@ -688,10 +738,11 @@ function viewNavod(){
   h+=sec('data','10. Kde jsou data a jak jsou chráněná',`
     <ul><li>Data jsou v online databázi (Supabase, servery ve Frankfurtu). Samotná stránka žádná data neobsahuje – bez hesla z ní nic nevyčteš.</li>
     <li>Práva hlídá <b>databáze</b>, ne jen stránka: heslo do appky smí číst a zapisovat míchání a data surovin; heslo do Nastavení navíc receptury, seznam surovin a hesla.</li>
-    <li><b>Nic se nemaže natrvalo.</b> Smazané míchání je jen označené jako smazané.</li>
+    <li><b>Nic se nemaže natrvalo.</b> Smazané míchání i smazaná příprava jsou jen označené jako smazané.</li>
+    <li><b>Přípravy</b> jsou uložené zvlášť od míchání (vlastní tabulka), proto se nemůžou dostat do výkazu ani tisku. Uzavření přípravy a zápis míchání proběhne v databázi jedním krokem – nemůže se stát, že by vzniklo míchání a příprava zůstala viset. Přípravy jsou v historii změn i v noční záloze.</li>
     <li><b>Historie změn</b>: databáze si ke každé změně sama zapíše kdy, kterým heslem (appka / nastavení) a jak to vypadalo před a po. Dá se tak dohledat každá úprava výkazu.</li>
     <li><b>Databáze kontroluje i tvar dat</b>: skupina jen Ostatní / Stripsy, kg větší než nula, data spotřeby jen jako skutečná data, rozumné délky textů. Co neodpovídá, neuloží. Appka navíc všechno, co z databáze nebo ze souboru přijde, před zobrazením srovná do známého tvaru – poškozený záznam ji neshodí a nemůže do stránky vložit cizí kód.</li>
-    <li><b>Noční záloha</b>: každou noc ve 2:30 se do soukromého úložiště uloží soubor za daný den – všechna míchání, receptury, seznamy a data surovin a k tomu historie změn za posledních 8 dní (starší historie je v dřívějších souborech a celá zůstává v databázi).</li>
+    <li><b>Noční záloha</b>: každou noc ve 2:30 se do soukromého úložiště uloží soubor za daný den – všechna míchání, přípravy, receptury, seznamy a data surovin a k tomu historie změn za posledních 8 dní (starší historie je v dřívějších souborech a celá zůstává v databázi).</li>
     <li><b>Živé obnovování</b>: změna z jednoho zařízení se na ostatních ukáže hned. Po probuzení tabletu a po výpadku Wi-Fi se data načtou znovu.</li>
     <li>Když dvě zařízení upravují <b>stejné</b> míchání ve stejnou chvíli, platí to, co se uložilo později (obě verze jsou v historii změn).</li>
     <li>Bez internetu se nic neuloží – appka to vždy napíše a rozepsané okno nechá otevřené.</li></ul>`);
@@ -714,6 +765,14 @@ function viewNavod(){
     <li>Přejmenování „Sůl kuchyňská“ → „Jedlá sůl“ v databázi (receptury, datum, pořadí).</li>
     <li>Noční záloha – první běh spuštěný ručně proběhl v pořádku; automaticky poprvé v noci na 20. 12.</li>
     <li>Rozdělení vzhledu počítač / tablet, rolovací výběr data, bez chyb v konzoli.</li></ul>
+    <h3>Příprava míchání – 20. 12. 2026 (verze 23)</h3>
+    <ul class="nvok"><li>Nová příprava (Ostatní i Stripsy): povinná jen receptura, výrobek a autor; špatně napsané množství appka odmítne; prázdné množství projde.</li>
+    <li>Žlutá karta vlevo před mícháními, na počítači i v zobrazení tabletu; řádky karet zůstaly ve stejné výšce.</li>
+    <li>Uzavření: bez data spotřeby masa, množství a jména appka míchání neuloží; po doplnění vznikne míchání jako poslední sloupec dne, příprava zmizí, data spotřeby surovin jsou ta aktuální.</li>
+    <li>Uložení přípravy znovu, smazání, příprava přidaná nebo uzavřená z jiného zařízení (živě), příprava, kterou mezitím uzavřel někdo jiný, vypršené přihlášení během ukládání (okno zůstane, po přihlášení se uloží).</li>
+    <li><b>Tisk A4, Historie i Suroviny jsou bajt po bajtu stejné</b> jako ve verzi 22 – i když přípravy existují.</li>
+    <li>Databáze: bez přihlášení přípravy nejdou číst ani zapsat, natrvalo smazat nejdou nikomu, špatný tvar dat odmítne, uzavření proběhne spolu s uložením míchání, vše se zapisuje do historie změn (zkoušky v databázi se vrátily zpět, živá data beze změny).</li>
+    <li>Opraveno při tom: opakované uložení nového míchání po výpadku spojení už nemůže založit totéž míchání dvakrát.</li></ul>
     <h3>Audit bezpečnosti a funkčnosti – 19. 12. 2026 (verze 22)</h3>
     <p>Prošlo se všechno: práva v živé databázi, přístup zvenku bez hesla, úložiště a tajné klíče, zálohy, celý kód (nezávislá kontrola řádek po řádku) a funkce na zkušebních datech. Každý nález byl ověřen, opraven a přezkoušen; tisk A4 je po opravách bajt po bajtu stejný jako před nimi.</p>
     <ul class="nvok"><li><b>Bez hesla se z databáze nedá nic přečíst ani zapsat</b> – vyzkoušeno zvenku na všech tabulkách a funkcích. Registrace nových účtů je vypnutá. Mazat natrvalo nejde nikomu.</li>
@@ -726,6 +785,7 @@ function viewNavod(){
     <h3>Omezení a co appka zatím neumí</h3>
     <ul class="nvpoz"><li>Seznam jmen Masíroval / Autor záznamu nejde v appce upravit (jen v databázi); „Jiné jméno…“ se do seznamu neuloží.</li>
     <li>Historie změn je jen v databázi a v noční záloze – appka ji zatím nezobrazuje.</li>
+    <li>Přípravy nemají vlastní pořadí – novější je víc vlevo. Zařízení, které má appku otevřenou ze starší verze, přípravy neuvidí, dokud stránku neobnoví (míchání z nich vzniklá vidí normálně).</li>
     <li>Suroviny ze seznamu nejde mazat.</li>
     <li>Živé receptury zatím nemají žádná oblíbená množství masa – nastavují se v Nastavení u každé receptury. Číslo se zadává do malého okénka prohlížeče.</li>
     <li>Starší míchání zapsaná se „Sůl kuchyňská“ ukazují na tiskopisu nový název, ale v Excelu mají vlastní sloupec „Sůl kuchyňská“.</li>
@@ -742,10 +802,10 @@ function viewNavod(){
 
   h+=sec('technika','13. Technické údaje pro údržbu',`
     <ul><li><b>Web</b>: GitHub Pages, veřejné úložiště comrico/masirovani – obsahuje jen stránku (index.html, app.js, styl.css, knihovny v lib/: Supabase, SheetJS pro Excel, písma). Receptury ani hesla v něm nejsou. Verze souborů se zvedá parametrem <code>?v=</code> v index.html.</li>
-    <li><b>Databáze</b> (Supabase): tabulky <code>michani</code> (každé míchání vč. kopie surovin, příznak smazano), <code>suroviny_datumy</code> (název, datum spotřeby, pořadí), <code>nastaveni</code> (klíče receptury, oblibene, lide = seznamy jmen, suroviny = seznam surovin), <code>historie_zmen</code> (automaticky přes trigger), <code>role_uzivatelu</code> a <code>stav</code> (interní).</li>
+    <li><b>Databáze</b> (Supabase): tabulky <code>michani</code> (každé míchání vč. kopie surovin, příznak smazano, priprava_id = z které přípravy vzniklo), <code>pripravy</code> (rozpracované přípravy: stejné údaje, kg může chybět, příznaky uzavreno a smazano; uzavře je trigger při vložení míchání s jejich číslem), <code>suroviny_datumy</code> (název, datum spotřeby, pořadí), <code>nastaveni</code> (klíče receptury, oblibene, lide = seznamy jmen, suroviny = seznam surovin), <code>historie_zmen</code> (automaticky přes trigger), <code>role_uzivatelu</code> a <code>stav</code> (interní).</li>
     <li><b>Hesla</b> = dva skryté účty (appka / nastavení); pravidla RLS podle role. Změna hesla jen funkcí databáze, kterou smí volat pouze odemčené Nastavení; při změně se zruší všechna přihlášení daného účtu. Platnost přihlášení (dnešní den, do 3:00) ověřují pravidla databáze u každého čtení i zápisu.</li>
     <li><b>Záloha</b>: GitHub Actions v soukromém úložišti každou noc zavolá zálohovací funkci databáze s tajným klíčem a uloží soubor <code>zalohy/RRRR-MM-DD.json</code>. Obnovu ze zálohy provede Claude.</li>
-    <li><b>Změny databáze</b> jsou sepsané v souborech ve složce <code>databaze</code> (mimo veřejné úložiště): 01 schéma, 02 výchozí data, 03 zpřísnění po auditu 19. 12. 2026.</li>
+    <li><b>Změny databáze</b> jsou sepsané v souborech ve složce <code>databaze</code> (mimo veřejné úložiště): 01 schéma, 02 výchozí data, 03 zpřísnění po auditu 19. 12. 2026, 04 přípravy míchání 20. 12. 2026.</li>
     <li><b>Zkoušení bez hesel</b>: kopie stránky s napodobenou databází (umí i podstrčit poškozená data a napodobit vypršení přihlášení) a stránka, která porovná tisk a obrazovky se starší verzí.</li>
     <li><b>Pevné řádky</b> tiskopisu se poznají podle názvu suroviny (voda, jedlá sůl / sůl kuchyňská, nástřik 25 %, nástřik 30 % / final 30 %, danine, olej rostlinný / rostlinný olej).</li>
     <li>Při každé změně appky aktualizovat tuto záložku (datum a verze nahoře).</li></ul>`);
@@ -880,7 +940,7 @@ async function odhlasit(msg){
   if(S.tab==='nastaveni')S.tab='tiskopis';   // po novém přihlášení nesmí zůstat otevřené Nastavení bez druhého hesla
   closeOverlay();authClose();dpClose();spClose();ziveStop();
   // po odhlášení nic nezůstane v paměti ani na stránce (ani k tisku)
-  BATCHES=[];RECS=[];FAV=[];SUR=null;SDAT=prazdny();SPOR=prazdny();MASIROVAL=[];AUTORI=[];
+  BATCHES=[];PRIP=[];RECS=[];FAV=[];SUR=null;SDAT=prazdny();SPOR=prazdny();MASIROVAL=[];AUTORI=[];
   $('#view').innerHTML='<div class="empty">Odhlašuji…</div>';$('#print-root').innerHTML='';
   try{await sbA.auth.signOut({scope:'local'});}catch(e){}
   try{await sb.auth.signOut({scope:'local'});}catch(e){}   // jen toto zařízení
@@ -946,6 +1006,20 @@ function openEditor(id){
   }
   showOverlay(editorHTML());
 }
+// příprava míchání: nová (žluté tlačítko) nebo otevřená (žlutá karta → doplnit a uložit jako míchání)
+function openPrip(id){
+  const p=id?PRIP.find(x=>x.id===id):null,last=lastBatch();
+  if(id&&!p){render();toast('Tuhle přípravu už někdo uzavřel nebo smazal.');return;}
+  if(p){
+    ED={id:null,prip:'otevrena',pripId:p.id,puvKg:p.kg,skupina:p.skupina,nesolena:!!p.nesolena,datum:S.day,receptura:p.receptura,vyrobek:p.vyrobek,kg:p.kg>0?fmtIn(p.kg):'',
+        spotreby:(p.spotreby&&p.spotreby.length)?p.spotreby.slice():[''],autoSp:false,masiroval:p.masiroval||'',autor:p.autor||'',poznamka:p.poznamka||'',ing:clone(p.ingredience||[])};
+    recalc();   // množství podle dnešní receptury a aktuální data spotřeby surovin
+  }else{
+    ED={id:null,prip:'nova',pripId:null,puvKg:null,skupina:S.group,nesolena:false,datum:S.day,receptura:'',vyrobek:'',kg:'',spotreby:[''],autoSp:false,masiroval:'',autor:last?last.autor:'',poznamka:'',ing:[]};
+  }
+  showOverlay(editorHTML());
+}
+const hv=()=>ED.prip==='nova'?'':' *';   // v nové přípravě nejsou maso a „kdo míchal“ povinné
 function recOptions(sel){
   const RECS_=RECS.filter(r=>r.skupina===ED.skupina||r.name===sel);
   const opt=r=>`<option value="${esc(r.name)}"${r.name===sel?' selected':''}>${esc(r.name)}</option>`;
@@ -972,7 +1046,7 @@ function vyrobekHTML(){
 }
 function personHTML(field,label,list){
   const v=ED[field],custom=ED[field+'C']||(v&&list.indexOf(v)<0);
-  return `<div><label for="ed-${field}-s">${label} *</label>
+  return `<div><label for="ed-${field}-s">${label}${field==='autor'?' *':hv()}</label>
     <select id="ed-${field}-s" onchange="A.person('${field}',this.value)"><option value="">Vyberte…</option>
     ${list.map(n=>`<option value="${esc(n)}"${!custom&&v===n?' selected':''}>${esc(n)}</option>`).join('')}
     <option value="__c"${custom?' selected':''}>Jiné jméno…</option></select>
@@ -992,6 +1066,10 @@ function ingHTML(){
   const kg=parseNum(ED.kg);
   const stara=!lzePocitat(rec)?'<div class="hint warn">Receptura nebo výrobek tohoto míchání už v Nastavení neexistuje. Suroviny zůstávají, jak byly zapsané – na jiné množství masa je appka nepřepočítá.</div>':'';
   const exact=rec&&kg>0&&ingsFor(rec,ED.vyrobek).some(i=>i.fix&&i.fix[String(kg)]!=null&&i.fix[String(kg)]!=='');
+  if(ED.prip==='nova')return (exact?`<div class="hint ok">${ic('save',22)}Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
+    `<div class="tblwrap"><table class="ing"><thead><tr><th>Surovina</th><th>Množství</th></tr></thead><tbody>`+
+    ED.ing.map(i=>`<tr><td>${esc(i.name)}</td><td class="qty">${fmtNum(i.mnozstvi)} ${esc(i.unit)}</td></tr>`).join('')+
+    '</tbody></table></div><div class="hint">Data spotřeby surovin se doplní až při uzavření přípravy, aby platila ta aktuální.</div>';
   return stara+(exact?`<div class="hint ok">${ic('save',22)}Použity přesné hodnoty z receptury pro ${fmtNum(kg)} kg.</div>`:'')+
     `<div class="tblwrap"><table class="ing"><thead><tr><th>Surovina</th><th>Množství</th><th>Datum spotřeby suroviny</th></tr></thead><tbody>`+
     ED.ing.map((i,ix)=>`<tr><td>${esc(i.name)}</td><td class="qty">${fmtNum(i.mnozstvi)} ${esc(i.unit)}</td><td${i.noDate?' class="nd"':''}>${i.noDate?'–':`<input type="date" value="${esc(i.datum||'')}" aria-label="Datum spotřeby: ${esc(i.name)}" oninput="A.ingDate(${ix},this.value)">`}</td></tr>`).join('')+
@@ -1012,8 +1090,8 @@ function kgList(){
 }
 function kgFieldHTML(){
   const l=kgList();
-  if(!l.length)return `<div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>`;
-  return `<div class="fld" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg) *</label><div class="kgvolba" id="ed-kgv">${l.map(k=>`<button type="button" class="kgbtn" data-k="${k}" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${fmtNum(k)} kg</button>`).join('')}<input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="jiné množství" aria-label="Jiné množství masa (kg)" oninput="A.kg(this.value)"></div></div>`;
+  if(!l.length)return `<div class="fld narrow" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg)${hv()}</label><input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="např. 150" oninput="A.kg(this.value)"></div>`;
+  return `<div class="fld" style="margin-bottom:0"><label for="ed-kg">Množství masa (kg)${hv()}</label><div class="kgvolba" id="ed-kgv">${l.map(k=>`<button type="button" class="kgbtn" data-k="${k}" aria-pressed="${parseNum(ED.kg)===k}" onclick="A.kgSet(${k})">${fmtNum(k)} kg</button>`).join('')}<input type="text" class="kgf" inputmode="decimal" id="ed-kg" value="${esc(ED.kg)}" placeholder="jiné množství" aria-label="Jiné množství masa (kg)" oninput="A.kg(this.value)"></div></div>`;
 }
 // Stripsy: receptury jako dlaždice (jedno klepnutí = receptura i výrobek); výrobek se ukáže, jen když má receptura víc výrobků
 function recTilesList(){
@@ -1027,20 +1105,25 @@ function recTilesHTML(){
     `<button type="button" class="rectile" aria-pressed="${n===ED.receptura}" onclick="A.recTile(this)" data-n="${esc(n)}">${esc(n)}${RECS.some(r=>r.name===n)?'':'<small>smazaná receptura</small>'}</button>`).join('')}</div></div>
     <div class="fld" id="ed-vyrbox"${vic?'':' hidden'}><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>`;
 }
-const edSub=()=>ED.datum?esc(dayName(ED.datum)):'';
+const edSub=()=>ED.prip==='nova'?'':(ED.datum?esc(dayName(ED.datum)):'');
 // poznámka k dávkování z receptury – ukáže se i hned po výběru receptury v novém míchání
 function noteHTML(){const note=(RECS.find(r=>r.name===ED.receptura)||{}).note;return note?`<div class="hint warn">${ic('poznamka',22)}<span>${esc(note)}</span></div>`:'';}
 function editorHTML(){
-  const isNew=ED.id===null;
-  return `<div class="panel g-${ED.skupina}"><div class="ph"><h2>${isNew?'Nové míchání':'Úprava míchání'} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
-  <div class="body"><div id="ed-err" class="err" style="display:none"></div>
-    <div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>
+  const isNew=ED.id===null,pr=ED.prip||'';
+  const nadpis=pr==='nova'?'Nová příprava míchání':(pr?'Příprava míchání':(isNew?'Nové míchání':'Úprava míchání'));
+  const uvod=pr==='nova'?`<div class="hint prip">${ic('priprava',22)}<span><b>Příprava:</b> vyplň, co už víš. Datum spotřeby masa, množství masa a kdo míchal se doplní, až se bude míchat. Do výkazu ani tisku se příprava nepočítá, dokud se neuzavře.</span></div>`
+    :(pr?`<div class="hint prip">${ic('priprava',22)}<span><b>Rozpracovaná příprava.</b> Doplň datum spotřeby masa, množství masa a kdo míchal a dej <b>Uložit míchání</b> – tím se zapíše do výkazu.</span></div>`:'');
+  const ulozit=`<button type="button" class="btn" onclick="A.edSave()">${ic('save')}Uložit míchání</button>`,ulozitP=`<button type="button" class="btn prip" onclick="A.pripSave()">${ic('priprava')}Uložit přípravu</button>`;
+  const tlacitka=pr==='nova'?ulozitP:(pr?ulozit+ulozitP+`<button type="button" class="btn danger" onclick="A.pripDel()">${ic('trash')}Smazat</button>`:ulozit+(isNew?'':`<button type="button" class="btn danger" onclick="A.edDel()">${ic('trash')}Smazat</button>`));
+  return `<div class="panel g-${ED.skupina}${pr?' prip':''}"><div class="ph"><h2>${nadpis} – ${esc(GROUPS[ED.skupina]||'')}</h2><span class="sub" id="ed-sub">${edSub()}</span>${xBtn('A.edClose()','Zavřít')}</div>
+  <div class="body"><div id="ed-err" class="err" style="display:none"></div>${uvod}
+    ${pr==='nova'?'':`<div class="fld narrow"><label for="ed-datum">Datum masírování *</label><input type="date" id="ed-datum" value="${esc(ED.datum)}" oninput="A.set('datum',this.value)"></div>`}
     ${ED.skupina==='stripsy'?recTilesHTML():`<div class="grid2">
       <div><label for="ed-rec">Receptura *</label><select id="ed-rec" onchange="A.rec(this.value)">${recOptions(ED.receptura)}</select></div>
       <div><label>Výrobek *</label><div id="ed-vyr">${vyrobekHTML()}</div></div>
     </div>`}
     <div class="blok"><h4>Maso</h4>
-      <div class="fld"><label>Datum spotřeby masa * <span class="nb">(u jednoho míchání může být víc dat)</span></label>
+      <div class="fld"><label>Datum spotřeby masa${hv()} <span class="nb">${pr==='nova'?'(když ho ještě nevíš, nech prázdné)':'(u jednoho míchání může být víc dat)'}</span></label>
       <div id="ed-sp" class="splist">${spHTML()}</div></div>
       <div id="ed-kgw">${kgFieldHTML()}</div>
     </div>
@@ -1052,7 +1135,7 @@ function editorHTML(){
     <div id="ed-nes" style="margin-top:14px">${nesHTML()}</div>
     <div style="margin-top:18px"><label for="ed-pozn">Poznámka</label><input type="text" id="ed-pozn" value="${esc(ED.poznamka)}" placeholder="Volitelná poznámka" oninput="A.set('poznamka',this.value)"></div>
   </div>
-  <div class="foot"><button type="button" class="btn" onclick="A.edSave()">${ic('save')}Uložit míchání</button>${isNew?'':`<button type="button" class="btn danger" onclick="A.edDel()">${ic('trash')}Smazat</button>`}<span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
+  <div class="foot">${tlacitka}<span class="sp2"></span><button type="button" class="btn out" onclick="A.edClose()">${ic('x')}Zrušit</button></div></div>`;
 }
 function recalc(){
   const rec=RECS.find(r=>r.name===ED.receptura);
@@ -1264,6 +1347,8 @@ window.A={
   /* --- várka --- */
   edit(id){openEditor(id);},
   add(){openEditor(null);},
+  prip(id){openPrip(id);},
+  pripAdd(){openPrip(null);},
   edClose(){closeOverlay();},
   set(f,v){ED[f]=v;if(f==='datum'){const s=document.getElementById('ed-sub');if(s)s.innerHTML=edSub();}},
   kg(v){ED.kg=v;recalc();$('#ed-ing').innerHTML=ingHTML();const kv=$('#ed-kgv');if(kv)kv.querySelectorAll('.kgbtn').forEach(b=>b.setAttribute('aria-pressed',parseNum(v)===Number(b.dataset.k)));},
@@ -1275,7 +1360,7 @@ window.A={
     if(rec){
       if(rec.vyrobky.length===1)ED.vyrobek=rec.vyrobky[0];
       else if(rec.vyrobky.indexOf(ED.vyrobek)<0)ED.vyrobek='';
-      if(ED.id===null){
+      if(ED.id===null&&!ED.prip){   // u přípravy se datum spotřeby masa nepředvyplňuje – ještě není známé
         const l=lastOfRecipe(name);
         if(ED.autoSp||ED.spotreby.every(d=>!d)){
           if(l&&l.spotreby&&l.spotreby.length){ED.spotreby=l.spotreby.slice();ED.autoSp=true;}
@@ -1321,11 +1406,14 @@ window.A={
     const rec=RECS.find(r=>r.name===ED.receptura);
     const old=ED.id?BATCHES.find(b=>b.id===ED.id):null;
     if(!lzePocitat(rec)&&ED.puvKg!=null&&kg!==ED.puvKg){showErr('ed-err','Receptura nebo výrobek tohoto míchání už v Nastavení neexistuje, proto appka neumí přepočítat suroviny na jiné množství masa. Vrať původních '+fmtNum(ED.puvKg)+' kg, nebo vyber platnou recepturu.');return;}
+    if(ED.prip&&!lzePocitat(rec)&&ED.puvKg==null){showErr('ed-err','Receptura nebo výrobek této přípravy už v Nastavení neexistuje a příprava neměla zadané množství masa, takže suroviny nejde spočítat. Vyber platnou recepturu.');return;}
+    const pripId=ED.pripId||null;
     const ing=ED.ing.map(i=>({name:i.name,unit:i.unit,mnozstvi:i.mnozstvi,datum:i.noDate?'':(i.datum||''),noDate:!!i.noDate}));
-    const nb={nesolena:!!ED.nesolena,id:old?old.id:newId(),datum:ED.datum,skupina:ED.skupina,receptura:ED.receptura,vyrobek:ED.vyrobek,kg:kg,
+    if(!old&&!ED.nid)ED.nid=newId();   // číslo nového míchání se při opakovaném uložení (po výpadku spojení) nemění → nevznikne dvakrát
+    const nb={nesolena:!!ED.nesolena,id:old?old.id:ED.nid,datum:ED.datum,skupina:ED.skupina,receptura:ED.receptura,vyrobek:ED.vyrobek,kg:kg,
               spotreby:sp,masiroval:String(ED.masiroval).trim(),autor:String(ED.autor).trim(),poznamka:String(ED.poznamka).trim(),ingredience:ing};
     const btn=OKNO;busy(btn,true);
-    try{await ulozMichani(nb);}
+    try{await ulozMichani(nb,pripId);}
     catch(e){busy(btn,false);showErr('ed-err',chyba(e));return;}   // okno zůstane otevřené, nic se neztratí
     const zmen=[];
     // datum suroviny se stane novým výchozím v Surovinách: u nového míchání každé zadané, u úpravy jen to, které se teď změnilo
@@ -1334,11 +1422,50 @@ window.A={
     ulozSuroviny(zmen).catch(e=>toast('⚠ Míchání uloženo, ale data surovin ne: '+chyba(e)));
     const bi=BATCHES.findIndex(b=>b.id===nb.id);
     if(bi>=0)BATCHES[bi]=nb;else BATCHES.push(nb);
+    if(pripId)PRIP=PRIP.filter(p=>p.id!==pripId);   // databáze přípravu uzavřela sama při uložení míchání
     S.day=nb.datum;S.group=nb.skupina;
     const dl=dayBatches(nb.datum,nb.skupina),idx=dl.findIndex(b=>b.id===nb.id),c=viewCols();
-    S.start=Math.floor((dl.length-1-idx)/c)*c;   // na obrazovce je nejnovější vlevo
+    S.start=Math.floor((pripList(nb.skupina).length+dl.length-1-idx)/c)*c;   // na obrazovce jsou první přípravy, pak míchání od nejnovějšího
     closeOverlay();render();
     toast('✓ Míchání uloženo — '+GROUPS[nb.skupina]+', sloupec '+(idx+1));
+  },
+  async pripSave(){
+    syncEd();
+    const miss=[];
+    if(!ED.receptura)miss.push('receptura');
+    if(!ED.vyrobek)miss.push('výrobek');
+    if(!String(ED.autor).trim())miss.push('autor záznamu');
+    if(miss.length){showErr('ed-err','Vyplň prosím: '+miss.join(', ')+'.');return;}
+    const kgT=String(ED.kg).trim(),kgN=parseNum(ED.kg),kg=kgN>0?kgN:null;
+    if(kgT!==''&&kg===null){showErr('ed-err','Množství masa není platné číslo. Oprav ho, nebo pole nech prázdné.');return;}
+    const rec=RECS.find(r=>r.name===ED.receptura);
+    if(ED.prip==='otevrena'&&!lzePocitat(rec)&&kg!==ED.puvKg){showErr('ed-err','Receptura nebo výrobek této přípravy už v Nastavení neexistuje, proto appka neumí přepočítat suroviny na jiné množství masa. Vrať původní množství, nebo vyber platnou recepturu.');return;}
+    // data spotřeby surovin se do přípravy neukládají – doplní se aktuální až při uzavření
+    const ing=ED.ing.map(i=>({name:i.name,unit:i.unit,mnozstvi:kg?i.mnozstvi:null,datum:'',noDate:!!i.noDate}));
+    const stara=ED.pripId?PRIP.find(p=>p.id===ED.pripId):null;
+    if(!ED.pripId&&!ED.nid)ED.nid=newId();
+    const nb={id:ED.pripId||ED.nid,datum:'',skupina:ED.skupina,receptura:ED.receptura,vyrobek:ED.vyrobek,kg:kg,spotreby:ED.spotreby.filter(Boolean),
+              masiroval:String(ED.masiroval).trim(),autor:String(ED.autor).trim(),poznamka:String(ED.poznamka).trim(),nesolena:!!ED.nesolena,ingredience:ing,
+              vytvoreno:stara?stara.vytvoreno:new Date().toISOString()};
+    busy(OKNO,true);
+    let st;
+    try{st=await ulozPripravu(nb);}
+    catch(e){busy(OKNO,false);showErr('ed-err',chyba(e));return;}
+    if(st&&(st.uzavreno||st.smazano)){   // mezitím ji uzavřelo nebo smazalo jiné zařízení
+      PRIP=PRIP.filter(p=>p.id!==nb.id);closeOverlay();render();
+      toast('Tuhle přípravu už mezitím někdo '+(st.uzavreno?'uzavřel jako míchání':'smazal')+'.');return;
+    }
+    const pi=PRIP.findIndex(p=>p.id===nb.id);
+    if(pi>=0)PRIP[pi]=nb;else PRIP.push(nb);
+    S.group=nb.skupina;S.start=0;
+    closeOverlay();render();
+    toast('✓ Příprava uložena — visí vlevo, dokud se neuzavře');
+  },
+  async pripDel(){
+    if(!confirm('Opravdu smazat tuto přípravu? Ze seznamu zmizí, v historii změn zůstane.'))return;
+    const id=ED.pripId;busy(OKNO,true);
+    try{await smazPripravu(id);}catch(e){busy(OKNO,false);showErr('ed-err',chyba(e));return;}
+    PRIP=PRIP.filter(p=>p.id!==id);closeOverlay();render();toast('Příprava byla smazána.');
   },
   async edDel(){
     if(!confirm('Opravdu smazat toto míchání? Z výkazu zmizí, v historii změn zůstane.'))return;
