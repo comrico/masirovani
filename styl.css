@@ -362,6 +362,11 @@ table.ing td.reu{color:var(--muted);text-align:center}
 .hint.prip{color:var(--prip-text);background:var(--prip-bg);border:2px solid var(--prip);border-radius:var(--rs);padding:12px 16px;display:flex;gap:10px;align-items:flex-start}
 .hint.prip b{color:inherit}
 .pripn{color:var(--prip-text);font-weight:700}
+#ed-denv .kgbtn{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:2px;line-height:1.15}
+#ed-denv .kgbtn small{font-family:var(--body);font-size:15px;font-weight:600;color:var(--muted)}
+#ed-denv .kgbtn[aria-pressed=true]{border-color:var(--prip);background:var(--prip-bg2);color:var(--prip-text)}
+#ed-denv .kgbtn[aria-pressed=true] small{color:var(--prip-text)}
+#ed-denv input[type=date]{flex:0 1 260px;min-width:200px;width:auto}
 
 /* ===== POČÍTAČ (ovládání myší): kompaktní, dobře čitelný vzhled. Tablet (prst) zůstává velký. ===== */
 @media (hover:hover) and (pointer:fine){
@@ -411,6 +416,8 @@ table.ing td.reu{color:var(--muted);text-align:center}
   .dot{width:10px;height:10px}
   .cards{gap:12px}
   .addcol{gap:12px}
+  #ed-denv .kgbtn small{font-size:12px}
+  #ed-denv input[type=date]{flex-basis:200px;min-width:170px}
   .hint.prip{padding:10px 14px}
   .addtile{font-size:17px;border-width:2px;gap:8px;min-height:96px}
   .addtile svg{width:32px;height:32px}
